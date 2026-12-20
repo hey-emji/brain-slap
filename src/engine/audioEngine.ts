@@ -92,10 +92,21 @@ class AudioEngine {
     this.tone(240, 960, 0.55, 'triangle', 0.14, 0.15);
   }
 
+  whoosh(): void {
+    this.noiseBurst(0.11, 750, 0.24, 0);
+    this.tone(360, 140, 0.1, 'triangle', 0.08, 0);
+  }
+
+  paperFlip(): void {
+    this.noiseBurst(0.06, 2800, 0.14, 0);
+  }
+
   ultImpact(): void {
     this.noiseBurst(0.38, 900, 0.85, 0);
     this.tone(125, 24, 0.48, 'sawtooth', 0.34, 0);
     this.tone(72, 20, 0.55, 'sine', 0.36, 0.02);
+    // Subtle crowd cheer roar tail
+    this.noiseBurst(0.75, 1650, 0.22, 0.12);
   }
 
   highFive(): void {
@@ -105,6 +116,7 @@ class AudioEngine {
 
   koBell(): void {
     [660, 880, 1320].forEach((f, i) => this.tone(f, f * 0.99, 0.35, 'triangle', 0.12, i * 0.1));
+    this.noiseBurst(0.65, 1900, 0.18, 0.08);
   }
 }
 

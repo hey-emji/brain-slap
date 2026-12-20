@@ -6,6 +6,7 @@ import { LockerModal } from './components/LockerModal';
 import { StoreModal } from './components/StoreModal';
 import { TopHud } from './components/TopHud';
 import { audioEngine } from './engine/audioEngine';
+import { preloadAllSprites } from './engine/spriteLoader';
 import { loadProfile, saveProfile, type PlayerProfile } from './services/storage';
 
 export const App: React.FC = () => {
@@ -13,6 +14,10 @@ export const App: React.FC = () => {
   const [soundOn, setSoundOn] = useState(true);
   const [duelOptions, setDuelOptions] = useState<StartDuelOptions | null>(null);
   const [activeModal, setActiveModal] = useState<'none' | 'locker' | 'dex' | 'store'>('none');
+
+  useEffect(() => {
+    preloadAllSprites();
+  }, []);
 
   useEffect(() => {
     saveProfile(profile);

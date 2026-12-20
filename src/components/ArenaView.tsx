@@ -18,6 +18,7 @@ import {
   drawJaggedBurst,
   drawSketchFighter,
   drawSketchPaper,
+  drawSlapTable,
   drawSpeechBubble,
   type FighterPose
 } from '../engine/sketchRenderer';
@@ -772,13 +773,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             ? getFighterById(profileRef.current.fighterId)
             : rivalMeta.fighter;
         drawSketchFighter(ctx, {
-          x: -105,
-          y: 24,
+          x: -115,
+          y: 34,
           dir: 1,
           fighter: attFighter,
           pose: 'windup',
           ultGlow: true,
-          scale: 1.35,
+          scale: 1.18,
           tick
         });
 
@@ -803,6 +804,14 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       }
 
       ctx.save();
+      // Subtle dramatic fighting-game zoom on Mythic/Epic impact!
+      const isBigHit = (anim.tier === 'MYTHIC' || anim.tier === 'EPIC') && (anim.p1Hurt > 0.15 || anim.p2Hurt > 0.15);
+      if (isBigHit) {
+        const z = 1.07;
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(z, z);
+        ctx.translate(-w / 2, -h / 2);
+      }
       if (anim.shake > 0.3) {
         ctx.translate((Math.random() - 0.5) * anim.shake, (Math.random() - 0.5) * anim.shake);
         anim.shake *= 0.84;
@@ -817,32 +826,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       ctx.lineTo(w - 18, 286);
       ctx.stroke();
 
-      // Doodled Central SLAP TABLE
-      ctx.fillStyle = '#e7d5b5';
-      ctx.strokeStyle = '#141414';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(148, 214);
-      ctx.lineTo(272, 214);
-      ctx.lineTo(286, 238);
-      ctx.lineTo(134, 238);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(145, 238);
-      ctx.lineTo(145, 286);
-      ctx.moveTo(275, 238);
-      ctx.lineTo(275, 286);
-      ctx.moveTo(162, 238);
-      ctx.lineTo(162, 276);
-      ctx.moveTo(258, 238);
-      ctx.lineTo(258, 276);
-      ctx.stroke();
-      ctx.fillStyle = '#141414';
-      ctx.font = 'bold 11px "Comic Sans MS", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('→ SLAP TABLE ←', 210, 230);
+      // Upgraded Illustrated Hand-Drawn SLAP TABLE
+      drawSlapTable(ctx, 210, 214, anim.tier === 'MYTHIC' || anim.tier === 'EPIC');
 
       const p1Ult = anim.animType === 'p1_slap' && (anim.tier === 'MYTHIC' || anim.tier === 'EPIC');
       const p2Ult = anim.animType === 'p2_slap' && (anim.tier === 'MYTHIC' || anim.tier === 'EPIC');
@@ -850,7 +835,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
       const drawP1 = () =>
         drawSketchFighter(ctx, {
-          x: 112,
+          x: 98,
           y: 230,
           dir: 1,
           fighter: playerFighter,
@@ -861,13 +846,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           dizzy: anim.p1Hp <= 0,
           smug: anim.p1Smug,
           ultGlow: p1Ult,
-          scale: 1.05,
+          scale: 0.96,
           tick
         });
 
       const drawP2 = () =>
         drawSketchFighter(ctx, {
-          x: 308,
+          x: 322,
           y: 230,
           dir: -1,
           fighter: rivalMeta.fighter,
@@ -878,7 +863,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           dizzy: anim.p2Hp <= 0,
           smug: anim.p2Smug,
           ultGlow: p2Ult,
-          scale: 1.05,
+          scale: 0.96,
           tick
         });
 

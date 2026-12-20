@@ -1,5 +1,6 @@
 import React from 'react';
 import { getFighterById } from '../data/fighters';
+import { getSpriteUrl } from '../engine/spriteLoader';
 import type { PlayerProfile } from '../services/storage';
 
 interface TopHudProps {
@@ -26,10 +27,14 @@ export const TopHud: React.FC<TopHudProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className="w-10 h-10 rounded-lg border-2 border-stone-950 flex items-center justify-center text-xl shrink-0"
+            className="w-11 h-11 rounded-lg border-2 border-stone-950 overflow-hidden flex items-center justify-center shrink-0"
             style={{ backgroundColor: fighter.shirt }}
           >
-            {fighter.icon}
+            <img
+              src={getSpriteUrl(fighter.id, 'idle')}
+              alt={fighter.name}
+              className="w-11 h-11 object-contain"
+            />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">

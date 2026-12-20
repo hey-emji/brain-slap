@@ -156,7 +156,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
               scale: 0.6,
               tick
             });
-            drawSpeechBubble(ctx, r.x, r.y - 45, r.chat);
+            drawSpeechBubble(ctx, r.x, r.y - 54, r.chat);
           }
         });
       });
@@ -191,14 +191,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
             y: p.y,
             dir: pdx >= -1 ? 1 : -1,
             fighter: activeFighter,
-            scale: 0.66,
+            scale: 0.62,
             tick
           });
           ctx.fillStyle = '#141414';
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('YOU', p.x, p.y + 46);
-          drawSpeechBubble(ctx, p.x, p.y - 49, p.emote);
+          ctx.fillText('YOU', p.x, p.y + 52);
+          drawSpeechBubble(ctx, p.x, p.y - 58, p.emote);
         }
       });
 

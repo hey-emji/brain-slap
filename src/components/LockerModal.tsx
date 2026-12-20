@@ -1,6 +1,7 @@
 import React from 'react';
 import { FIGHTERS, ULTIMATES, type UltimateId } from '../data/fighters';
 import { audioEngine } from '../engine/audioEngine';
+import { getSpriteUrl } from '../engine/spriteLoader';
 import type { PlayerProfile } from '../services/storage';
 
 interface LockerModalProps {
@@ -16,7 +17,7 @@ export const LockerModal: React.FC<LockerModalProps> = ({
 }) => {
   const handleSelectUlt = (id: UltimateId, price: number) => {
     if (profile.ownedUlts.includes(id)) {
-      audioEngine.pop();
+      audioEngine.paperFlip();
       onUpdateProfile((prev) => ({ ...prev, ultId: id }));
     } else if (profile.coins >= price) {
       audioEngine.koBell();
@@ -33,7 +34,7 @@ export const LockerModal: React.FC<LockerModalProps> = ({
 
   const handleSelectFighter = (id: string, price: number) => {
     if (profile.ownedFighters.includes(id)) {
-      audioEngine.pop();
+      audioEngine.paperFlip();
       onUpdateProfile((prev) => ({ ...prev, fighterId: id }));
     } else if (profile.coins >= price) {
       audioEngine.koBell();
@@ -58,12 +59,12 @@ export const LockerModal: React.FC<LockerModalProps> = ({
           </span>
         </div>
         <p className="text-xs font-bold text-stone-600">
-          100% cosmetic (zero pay-to-win). Earn coins from K.O. duels to unlock custom fighters &amp; Mythic Ultimates!
+          100% cosmetic (zero pay-to-win). Earn coins from K.O. duels to unlock illustrated fighters &amp; Mythic Ultimates!
         </p>
 
         <div className="space-y-1.5">
           <div className="text-xs font-black uppercase text-stone-700">
-            Mythic Ultimate Finishers (85+ PWR)
+            Mythic Ultimate Finishers (89+ PWR)
           </div>
           <div className="space-y-1.5">
             {ULTIMATES.map((u) => {
@@ -102,11 +103,15 @@ export const LockerModal: React.FC<LockerModalProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => handleSelectFighter(f.id, f.price)}
-                  className={`sketch-btn p-2 rounded-lg text-center space-y-0.5 ${
+                  className={`sketch-btn p-2 rounded-lg text-center space-y-1 flex flex-col items-center ${
                     equipped ? 'highlighter-yellow' : 'bg-white'
                   }`}
                 >
-                  <div className="text-2xl">{f.icon}</div>
+                  <img
+                    src={getSpriteUrl(f.id, 'idle')}
+                    alt={f.name}
+                    className="w-14 h-14 object-contain"
+                  />
                   <div className="text-xs font-black leading-tight">{f.name}</div>
                   <div
                     className={`text-xs font-black ${
