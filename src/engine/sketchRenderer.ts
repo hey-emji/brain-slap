@@ -86,15 +86,19 @@ export function drawJaggedBurst(
   y: number,
   title: string,
   sub: string,
-  isMythic: boolean
+  tier: 'MISS' | 'COMMON' | 'UNCOMMON' | 'RARE' | 'EPIC' | 'MYTHIC'
 ): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-0.04);
 
-  const spikes = 14;
-  const rx = isMythic ? 148 : 116;
-  const ry = isMythic ? 54 : 42;
+  const isMythic = tier === 'MYTHIC';
+  const isEpic = tier === 'EPIC';
+  const isRare = tier === 'RARE';
+
+  const spikes = isMythic ? 16 : isEpic ? 14 : 12;
+  const rx = isMythic ? 152 : isEpic ? 136 : 116;
+  const ry = isMythic ? 56 : isEpic ? 48 : 42;
   ctx.beginPath();
   for (let i = 0; i < spikes * 2; i++) {
     const a = (i / (spikes * 2)) * Math.PI * 2;
@@ -105,9 +109,18 @@ export function drawJaggedBurst(
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.fillStyle = isMythic ? '#fde047' : '#fffbeb';
-  ctx.strokeStyle = isMythic ? '#ff2e4c' : '#141414';
-  ctx.lineWidth = isMythic ? 5 : 3.5;
+
+  ctx.fillStyle = isMythic
+    ? '#fde047'
+    : isEpic
+    ? '#fb923c'
+    : isRare
+    ? '#bae6fd'
+    : tier === 'UNCOMMON'
+    ? '#ecfeff'
+    : '#f5f5f4';
+  ctx.strokeStyle = isMythic || isEpic ? '#ff2e4c' : '#141414';
+  ctx.lineWidth = isMythic ? 5.5 : isEpic ? 4.5 : 3.5;
   ctx.fill();
   ctx.stroke();
 
@@ -118,12 +131,14 @@ export function drawJaggedBurst(
   ctx.fillStyle = '#141414';
   ctx.font = isMythic
     ? '900 22px "Comic Sans MS", sans-serif'
+    : isEpic
+    ? '900 20px "Comic Sans MS", sans-serif'
     : '900 18px "Comic Sans MS", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(title, 0, -2);
 
   ctx.font = 'bold 12px "Comic Sans MS", sans-serif';
-  ctx.fillStyle = isMythic ? '#b91c1c' : '#44403c';
+  ctx.fillStyle = isMythic || isEpic ? '#991b1b' : '#44403c';
   ctx.fillText(sub, 0, 18);
   ctx.restore();
 }

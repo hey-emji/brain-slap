@@ -23,6 +23,11 @@ import {
 } from '../engine/sketchRenderer';
 import { haptics } from '../services/haptics';
 import { runRewardedAction, shouldShowPostMatchInterstitial } from '../services/monetization';
+import {
+  fetchCrowdRarityOverrides,
+  recordCrowdWordSubmission,
+  type RoundSubmissionPayload
+} from '../services/multiplayer';
 import type { DiscoveredWord, PlayerProfile } from '../services/storage';
 import type { StartDuelOptions } from './LobbyView';
 
@@ -142,6 +147,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const animRef = useRef<AnimState>(createInitialAnim());
   const timersRef = useRef<number[]>([]);
 
+  const isLive = options.mode === 'live' && Boolean(options.liveRoom && options.opponentPeer);
   const seedStr = options.seed || (options.mode === 'daily' ? getTodayDateSeed() : undefined);
   const rngRef = useRef<() => number>(
     seedStr ? mulberry32(hashSeed(`BRAINSLAP-${options.mode}-${seedStr}`)) : Math.random
@@ -149,6 +155,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const [catQueue] = useState<TriviaCategory[]>(() => seededShuffle(CATEGORIES, rngRef.current));
   const [rivalMeta] = useState<{ name: string; fighter: FighterSkin }>(() => {
+    if (options.opponentPeer) {
+      return {
+        name: options.opponentPeer.name,
+        fighter: getFighterById(options.opponentPeer.fighterId)
+      };
+    }
     const r = rngRef.current;
     const fIdx = Math.floor(r() * FIGHTERS.length);
     const nIdx = Math.floor(r() * RIVAL_NAMES.length);
@@ -157,13 +169,14 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const [round, setRound] = useState(1);
   const [catOffset, setCatOffset] = useState(0);
-  const [phase, setPhase] = useState<'typing' | 'anim' | 'recap' | 'ko'>('typing');
+  const [phase, setPhase] = useState<'typing' | 'waiting' | 'anim' | 'recap' | 'ko'>('typing');
   const [timeLeft, setTimeLeft] = useState(10);
   const [answerText, setAnswerText] = useState('');
   const [p1Hp, setP1Hp] = useState(MAX_HP);
   const [p2Hp, setP2Hp] = useState(MAX_HP);
   const [p1GhostHp, setP1GhostHp] = useState(MAX_HP);
   const [p2GhostHp, setP2GhostHp] = useState(MAX_HP);
+  const [crowdOverrides, setCrowdOverrides] = useState<Record<string, number>>({});
   const [lastExchange, setLastExchange] = useState<{
     pRes: EvaluatedAnswer;
     rRes: EvaluatedAnswer;
@@ -178,6 +191,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const [rewardedCoins, setRewardedCoins] = useState({ base: 0, bonus: 0 });
   const [copiedShare, setCopiedShare] = useState(false);
   const [showInterstitialBanner, setShowInterstitialBanner] = useState(false);
+
+  // Live room sync refs
+  const localSubmissionRef = useRef<EvaluatedAnswer | null>(null);
+  const opponentSubmissionRef = useRef<EvaluatedAnswer | null>(null);
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -211,8 +228,22 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   }, []);
 
   useEffect(() => {
-    return () => clearScheduledTimers();
-  }, [clearScheduledTimers]);
+    return () => {
+      clearScheduledTimers();
+      options.liveRoom?.leave();
+    };
+  }, [clearScheduledTimers, options.liveRoom]);
+
+  // Fetch crowd-sourced rarity overrides for current category (non-blocking)
+  useEffect(() => {
+    let active = true;
+    void fetchCrowdRarityOverrides(currentCat.id).then((map) => {
+      if (active) setCrowdOverrides(map);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentCat.id]);
 
   const spawnParticles = (x: number, y: number, count: number, colors: string[]) => {
     for (let i = 0; i < count; i++) {
@@ -232,7 +263,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const recordDiscovery = useCallback(
     (res: EvaluatedAnswer, cat: TriviaCategory) => {
-      if (!res.valid || (res.tier !== 'RARE' && res.tier !== 'MYTHIC')) return;
+      if (res.valid && res.key) {
+        void recordCrowdWordSubmission(cat.id, res.key);
+      }
+      if (!res.valid || (res.tier !== 'RARE' && res.tier !== 'EPIC' && res.tier !== 'MYTHIC')) {
+        return;
+      }
       const entry: DiscoveredWord = {
         word: res.word,
         categoryTitle: cat.title,
@@ -255,7 +291,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       audioEngine.koBell();
       const won = finalP2Hp <= 0;
       const base = won ? 90 : 30;
-      const bonus = topPwr >= 85 ? 50 : 0;
+      const bonus = topPwr >= 89 ? 55 : topPwr >= 73 ? 25 : 0;
       setRewardedCoins({ base, bonus });
 
       const today = getTodayDateSeed();
@@ -304,6 +340,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       // Duplicate High-Five Clash!
       if (pRes.valid && rRes.valid && pRes.key === rRes.key) {
         anim.animType = 'clash';
+        anim.tier = 'COMMON';
         anim.p1Pose = 'windup';
         anim.p2Pose = 'windup';
         setRoundEmojis((prev) => [...prev, '🤝']);
@@ -326,6 +363,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
       if (pPwr === rPwr) {
         anim.animType = 'clash';
+        anim.tier = 'COMMON';
         anim.burstText = 'EXACT TIE!!';
         anim.burstSub = `${pPwr} vs ${rPwr} PWR — 0 DMG`;
         setRoundEmojis((prev) => [...prev, '⚖️']);
@@ -337,18 +375,28 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       const p1Wins = pPwr > rPwr;
       const winRes = p1Wins ? pRes : rRes;
       const loseRes = p1Wins ? rRes : pRes;
-      const isMythic = winRes.power >= 85;
-      const isRare = winRes.power >= 62;
-      const isCommon = winRes.power < 33;
+      const tier = winRes.tier;
+      const isMythic = tier === 'MYTHIC';
+      const isEpic = tier === 'EPIC';
+      const isRare = tier === 'RARE';
+      const isCommon = tier === 'COMMON';
       const dmg = computeSlapDamage(winRes.power, loseRes.valid);
 
       setRoundEmojis((prev) => [
         ...prev,
-        p1Wins ? (isMythic ? '⚡' : isRare ? '💥' : '✋') : '🤕'
+        p1Wins
+          ? isMythic
+            ? '⚡'
+            : isEpic
+            ? '🔥'
+            : isRare
+            ? '💥'
+            : '✋'
+          : '🤕'
       ]);
 
       anim.animType = p1Wins ? 'p1_slap' : 'p2_slap';
-      anim.tier = winRes.tier;
+      anim.tier = tier;
       anim.attackerWord = winRes.word;
       anim.attackerPwr = winRes.power;
 
@@ -360,12 +408,22 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       const applyImpact = () => {
         const impactX = p1Wins ? 275 : 145;
         const impactY = 175;
+        const recoilScale = isMythic
+          ? 1.65
+          : isEpic
+          ? 1.2
+          : isRare
+          ? 0.85
+          : isCommon
+          ? 0.14
+          : 0.48;
+
         if (p1Wins) {
-          anim.p2Hurt = 1;
-          anim.p2Recoil = isCommon ? 0.15 : isMythic ? 1.55 : isRare ? 0.95 : 0.5;
+          anim.p2Hurt = isCommon ? 0.12 : 1;
+          anim.p2Recoil = recoilScale;
         } else {
-          anim.p1Hurt = 1;
-          anim.p1Recoil = isCommon ? 0.15 : isMythic ? 1.55 : isRare ? 0.95 : 0.5;
+          anim.p1Hurt = isCommon ? 0.12 : 1;
+          anim.p1Recoil = recoilScale;
         }
 
         if (isCommon) {
@@ -373,17 +431,17 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           void haptics.light();
           if (p1Wins) anim.p2Smug = true;
           else anim.p1Smug = true;
-          anim.burstText = 'WEAK PAT...';
+          anim.burstText = 'COMMON PAT...';
           anim.burstSub = `${winRes.word} (${winRes.power}) • -${dmg} HP`;
         } else if (isMythic) {
           audioEngine.ultImpact();
           void haptics.mythicImpact();
           anim.hitstopFrames = 14;
           anim.flashFrames = 6;
-          anim.shake = 22;
-          anim.burstText = 'MYTHIC SLAP!!';
+          anim.shake = 24;
+          anim.burstText = 'MYTHIC ULTIMATE!!';
           anim.burstSub = `${winRes.word} (${winRes.power} PWR) • -${dmg} HP!`;
-          spawnParticles(impactX, impactY, 46, ['#fde047', '#ff2e4c', '#141414', '#22d3ee']);
+          spawnParticles(impactX, impactY, 48, ['#fde047', '#ff2e4c', '#141414', '#22d3ee']);
           anim.flyingProps.push(
             { x: impactX, y: impactY - 25, vx: (p1Wins ? 1 : -1) * 5.2, vy: -7.5, rot: 0, vr: 0.25, icon: '👓' },
             { x: impactX, y: impactY - 35, vx: (p1Wins ? 1 : -1) * 3.4, vy: -9.0, rot: 0, vr: -0.3, icon: '🧢' }
@@ -401,31 +459,50 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           if (p1Wins && profileRef.current.ultId === 'meteor') {
             anim.meteor = { x: impactX, y: -40, targetY: impactY - 8, rot: 0, life: 52 };
           }
+        } else if (isEpic) {
+          audioEngine.heavySmack();
+          void haptics.heavy();
+          anim.hitstopFrames = 10;
+          anim.flashFrames = 2;
+          anim.shake = 16;
+          anim.burstText = 'EPIC SUPER SLAP!!';
+          anim.burstSub = `${winRes.word} (${winRes.power} PWR) • -${dmg} HP`;
+          spawnParticles(impactX, impactY, 32, ['#fb923c', '#ff2e4c', '#fde047', '#141414']);
+          anim.flyingProps.push({
+            x: impactX,
+            y: impactY - 28,
+            vx: (p1Wins ? 1 : -1) * 4.6,
+            vy: -7.2,
+            rot: 0,
+            vr: 0.24,
+            icon: '💥'
+          });
         } else if (isRare) {
           audioEngine.heavySmack();
           void haptics.heavy();
-          anim.hitstopFrames = 7;
-          anim.shake = 13;
-          anim.burstText = 'MEGA SMACK!!';
+          anim.hitstopFrames = 6;
+          anim.shake = 11;
+          anim.burstText = 'RARE SMACK!';
           anim.burstSub = `${winRes.word} (${winRes.power} PWR) • -${dmg} HP`;
-          spawnParticles(impactX, impactY, 24, ['#fde047', '#ff2e4c', '#141414']);
+          spawnParticles(impactX, impactY, 20, ['#38bdf8', '#fde047', '#141414']);
           anim.flyingProps.push({
             x: impactX,
             y: impactY - 25,
-            vx: (p1Wins ? 1 : -1) * 4,
-            vy: -6.5,
+            vx: (p1Wins ? 1 : -1) * 3.8,
+            vy: -6.0,
             rot: 0,
             vr: 0.2,
             icon: '💫'
           });
         } else {
+          // UNCOMMON
           audioEngine.smack();
           void haptics.medium();
           anim.hitstopFrames = 3;
-          anim.shake = 7;
-          anim.burstText = 'SMACK!';
+          anim.shake = 6;
+          anim.burstText = 'UNCOMMON SLAP!';
           anim.burstSub = `${winRes.word} (${winRes.power} PWR) • -${dmg} HP`;
-          spawnParticles(impactX, impactY, 14, ['#fde047', '#141414']);
+          spawnParticles(impactX, impactY, 14, ['#22d3ee', '#141414']);
         }
 
         const nextP1Hp = p1Wins ? anim.p1Hp : Math.max(0, anim.p1Hp - dmg);
@@ -449,7 +526,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               setPhase('recap');
             }
           },
-          isMythic ? 1200 : 950
+          isMythic ? 1200 : isEpic ? 1050 : 900
         );
       };
 
@@ -504,18 +581,21 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         }, 35);
       } else {
         setAttackerPose('windup');
-        scheduleTimeout(() => {
-          setAttackerPose('slap');
-          let s = 0;
-          const swId = scheduleInterval(() => {
-            s += 0.18;
-            anim.slapProgress = Math.min(1, s);
-            if (s >= 1) {
-              window.clearInterval(swId);
-              applyImpact();
-            }
-          }, 22);
-        }, 260);
+        scheduleTimeout(
+          () => {
+            setAttackerPose('slap');
+            let s = 0;
+            const swId = scheduleInterval(() => {
+              s += 0.18;
+              anim.slapProgress = Math.min(1, s);
+              if (s >= 1) {
+                window.clearInterval(swId);
+                applyImpact();
+              }
+            }, 22);
+          },
+          isEpic ? 340 : 240
+        );
       }
     },
     [bestPwr, bestWord, clearScheduledTimers, finalizeKO, recordDiscovery, scheduleInterval, scheduleTimeout]
@@ -531,6 +611,51 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Live 2-Phone Room broadcast handler (when both players submit, resolve together!)
+  const tryResolveLiveRound = useCallback(
+    (cat: TriviaCategory) => {
+      if (localSubmissionRef.current && opponentSubmissionRef.current) {
+        const p = localSubmissionRef.current;
+        const r = opponentSubmissionRef.current;
+        localSubmissionRef.current = null;
+        opponentSubmissionRef.current = null;
+        runSlapExchange(p, r, cat);
+      }
+    },
+    [runSlapExchange]
+  );
+
+  useEffect(() => {
+    if (!isLive || !options.liveRoom) return;
+    options.liveRoom.setArenaListeners({
+      onOpponentSubmission: (payload) => {
+        if (payload.round !== round) return;
+        opponentSubmissionRef.current = payload.answer;
+        tryResolveLiveRound(currentCat);
+      },
+      onNextRound: (nextR) => {
+        if (nextR > round) {
+          const a = animRef.current;
+          a.p1Pose = 'idle';
+          a.p2Pose = 'idle';
+          a.p1Hurt = 0;
+          a.p2Hurt = 0;
+          a.p1Recoil = 0;
+          a.p2Recoil = 0;
+          a.p1Smug = false;
+          a.p2Smug = false;
+          a.burstText = '';
+          a.burstSub = '';
+          a.meteor = null;
+          setAnswerText('');
+          setTimeLeft(10);
+          setRound(nextR);
+          setPhase('typing');
+        }
+      }
+    });
+  }, [isLive, options.liveRoom, round, currentCat, tryResolveLiveRound]);
+
   // Round Countdown Timer
   useEffect(() => {
     if (phase !== 'typing') return;
@@ -539,9 +664,26 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       setTimeLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(iv);
-          const pRes = evaluateAnswer(inputRef.current?.value ?? '', currentCat, currentModifier);
-          const rRes = pickRivalAnswer(currentCat, currentModifier, rngRef.current);
-          runSlapExchange(pRes, rRes, currentCat);
+          const pRes = evaluateAnswer(
+            inputRef.current?.value ?? '',
+            currentCat,
+            currentModifier,
+            crowdOverrides
+          );
+          if (isLive && options.liveRoom && options.localPeer) {
+            localSubmissionRef.current = pRes;
+            const payload: RoundSubmissionPayload = {
+              playerId: options.localPeer.playerId,
+              round,
+              answer: pRes
+            };
+            options.liveRoom.sendSubmission(payload);
+            setPhase('waiting');
+            tryResolveLiveRound(currentCat);
+          } else {
+            const rRes = pickRivalAnswer(currentCat, currentModifier, rngRef.current);
+            runSlapExchange(pRes, rRes, currentCat);
+          }
           return 0;
         }
         if (prev <= 4) audioEngine.tick();
@@ -552,9 +694,20 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       window.clearTimeout(focusTimer);
       window.clearInterval(iv);
     };
-  }, [phase, currentCat, currentModifier, runSlapExchange]);
+  }, [
+    phase,
+    currentCat,
+    currentModifier,
+    crowdOverrides,
+    isLive,
+    options.liveRoom,
+    options.localPeer,
+    round,
+    runSlapExchange,
+    tryResolveLiveRound
+  ]);
 
-  // 60FPS Battle Canvas Animation Loop
+  // 60FPS Battle Canvas Loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -570,7 +723,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       const w = canvas.width;
       const h = canvas.height;
 
-      // Hitstop freeze frames (true fighting-game impact crunch!)
       if (anim.hitstopFrames > 0) {
         anim.hitstopFrames--;
         if (anim.flashFrames > 0) {
@@ -589,7 +741,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       anim.p1Recoil *= 0.9;
       anim.p2Recoil *= 0.9;
 
-      // FULL-SCREEN TEKKEN / MK MYTHIC ULTIMATE CUT-IN!
       if (anim.cutinFrames > 0) {
         anim.cutinFrames--;
         drawSketchPaper(ctx, w, h, true);
@@ -659,7 +810,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
       drawSketchPaper(ctx, w, h, false);
 
-      // Sketchbook floor line
       ctx.strokeStyle = '#141414';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -694,8 +844,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       ctx.textAlign = 'center';
       ctx.fillText('→ SLAP TABLE ←', 210, 230);
 
-      const p1Ult = anim.animType === 'p1_slap' && anim.tier === 'MYTHIC';
-      const p2Ult = anim.animType === 'p2_slap' && anim.tier === 'MYTHIC';
+      const p1Ult = anim.animType === 'p1_slap' && (anim.tier === 'MYTHIC' || anim.tier === 'EPIC');
+      const p2Ult = anim.animType === 'p2_slap' && (anim.tier === 'MYTHIC' || anim.tier === 'EPIC');
       const playerFighter = getFighterById(profileRef.current.fighterId);
 
       const drawP1 = () =>
@@ -740,7 +890,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         drawP1();
       }
 
-      // Origami Paper Meteor Ultimate VFX!
       if (anim.meteor && anim.meteor.life > 0) {
         const m = anim.meteor;
         m.y += (m.targetY - m.y) * 0.25;
@@ -763,7 +912,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        // Crumple creases
         ctx.beginPath();
         ctx.moveTo(-20, -14);
         ctx.lineTo(14, 16);
@@ -773,7 +921,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         ctx.restore();
       }
 
-      // Red-Marker Eraser Ultimate VFX!
       anim.eraserStrokes = anim.eraserStrokes.filter((s) => s.life > 0);
       anim.eraserStrokes.forEach((s) => {
         s.life--;
@@ -786,7 +933,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         ctx.stroke();
       });
 
-      // Flying glasses/cap props
       anim.flyingProps = anim.flyingProps.filter((p) => p.y < h + 40);
       anim.flyingProps.forEach((p) => {
         p.x += p.vx;
@@ -802,7 +948,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         ctx.restore();
       });
 
-      // Impact particles
       anim.particles = anim.particles.filter((p) => p.life > 0);
       anim.particles.forEach((p) => {
         p.x += p.vx;
@@ -821,7 +966,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       if (anim.p1Smug) drawSpeechBubble(ctx, 112, 145, 'Tickled! 😴');
 
       if (anim.burstText) {
-        drawJaggedBurst(ctx, w / 2, 74, anim.burstText, anim.burstSub, anim.tier === 'MYTHIC');
+        drawJaggedBurst(ctx, w / 2, 74, anim.burstText, anim.burstSub, anim.tier);
       }
 
       ctx.restore();
@@ -835,9 +980,20 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (phase !== 'typing') return;
-    const pRes = evaluateAnswer(answerText, currentCat, currentModifier);
-    const rRes = pickRivalAnswer(currentCat, currentModifier, rngRef.current);
-    runSlapExchange(pRes, rRes, currentCat);
+    const pRes = evaluateAnswer(answerText, currentCat, currentModifier, crowdOverrides);
+    if (isLive && options.liveRoom && options.localPeer) {
+      localSubmissionRef.current = pRes;
+      options.liveRoom.sendSubmission({
+        playerId: options.localPeer.playerId,
+        round,
+        answer: pRes
+      });
+      setPhase('waiting');
+      tryResolveLiveRound(currentCat);
+    } else {
+      const rRes = pickRivalAnswer(currentCat, currentModifier, rngRef.current);
+      runSlapExchange(pRes, rRes, currentCat);
+    }
   };
 
   const handleNextRound = () => {
@@ -856,8 +1012,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     a.meteor = null;
     setAnswerText('');
     setTimeLeft(10);
-    setRound((r) => r + 1);
+    const nextRound = round + 1;
+    setRound(nextRound);
     setPhase('typing');
+    if (isLive && options.liveRoom) {
+      options.liveRoom.sendNextRound(nextRound);
+    }
   };
 
   const handleRerollCategory = async () => {
@@ -912,13 +1072,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     `✋ BRAIN SLAP! ${
       options.mode === 'daily'
         ? `(Daily ${seedStr})`
-        : options.mode === 'friend'
+        : options.mode === 'friend' || options.mode === 'live'
         ? `(Code ${seedStr})`
         : ''
     }\n` +
     `${p2Hp <= 0 ? '🏆 SLAP K.O.!!' : '💀 KNOCKED OUT'} in ${round} Rd${round > 1 ? 's' : ''} • ${roundEmojis.join(' ')}\n` +
     (bestWord ? `Best Slap: ${bestWord} (${bestPwr} PWR)\n` : '') +
-    `Can you out-weird me?`;
+    `5 Rarity Tiers • Can you out-weird me?`;
 
   const p1Pct = Math.max(0, (p1Hp / MAX_HP) * 100);
   const p2Pct = Math.max(0, (p2Hp / MAX_HP) * 100);
@@ -962,7 +1122,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           <span>
             Round {round}
             {options.mode === 'daily' && ` • 🔥 Daily ${seedStr}`}
-            {options.mode === 'friend' && ` • 🤝 Code ${seedStr}`}
+            {options.mode === 'friend' && ` • 🤝 Seed ${seedStr}`}
+            {options.mode === 'live' && ` • 🌐 LIVE ${options.liveRoom?.roomCode}`}
           </span>
           {phase === 'typing' && !rerollUsed && options.mode === 'quick' && (
             <button
@@ -1028,7 +1189,14 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         <canvas ref={canvasRef} width={420} height={355} className="w-full h-auto block" />
       </div>
 
-      {/* Rewarded Ad Progress Overlay Strip */}
+      {/* Waiting for Live Opponent */}
+      {phase === 'waiting' && (
+        <div className="paper-card rounded-xl p-3 text-center text-xs font-black pop-slam">
+          ⏳ Answer locked! Waiting for {rivalMeta.name}&apos;s slap...
+        </div>
+      )}
+
+      {/* Rewarded Ad Progress */}
       {adProgress !== null && (
         <div className="paper-card rounded-xl p-3 space-y-1.5 pop-slam">
           <div className="text-xs font-black text-center">🎬 Optional Rewarded Ad...</div>
@@ -1041,9 +1209,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         </div>
       )}
 
-      {/* Typing Bar */}
+      {/* Typing Bar + 5-Tier Legend */}
       {phase === 'typing' && (
-        <form onSubmit={handleSubmit} className="paper-card rounded-xl p-2.5 space-y-1.5">
+        <form onSubmit={handleSubmit} className="paper-card rounded-xl p-2.5 space-y-2">
           <div className="flex gap-2">
             <input
               ref={inputRef}
@@ -1063,8 +1231,16 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               SLAP!!
             </button>
           </div>
-          <div className="text-xs font-bold text-stone-600 px-1">
-            85+ Rarity triggers a full-screen <strong>MYTHIC ULTIMATE SLAP!!</strong>
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-black text-stone-700 px-0.5">
+            <span>Common &lt;30</span>
+            <span>•</span>
+            <span>Uncommon 30+</span>
+            <span>•</span>
+            <span>Rare 53+</span>
+            <span>•</span>
+            <span className="text-orange-700">Epic 73+</span>
+            <span>•</span>
+            <span className="text-red-600">Mythic 89+</span>
           </div>
         </form>
       )}
@@ -1082,7 +1258,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             {lastExchange.rRes.power} PWR)
           </div>
           <div className="text-xs p-2 rounded-lg bg-yellow-100 border-2 border-stone-900 font-bold">
-            🔥 Mythic Ult Answers: {lastExchange.cat.mythicHints.join(' • ')}
+            🔥 Mythic Ult Answers (89+): {lastExchange.cat.mythicHints.join(' • ')}
           </div>
           <button
             type="button"
@@ -1114,7 +1290,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <div>Duel Purse: +🪙 {rewardedCoins.base}</div>
               {rewardedCoins.bonus > 0 && (
                 <div>
-                  Mythic Ult Bonus ({bestWord}): +🪙 {rewardedCoins.bonus}
+                  High-Tier Bonus ({bestWord}): +🪙 {rewardedCoins.bonus}
                 </div>
               )}
               <div className="pt-1 border-t border-stone-900/20">
@@ -1123,20 +1299,16 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               </div>
             </div>
 
-            {/* Optional 2x Rewarded Coins */}
             {!doubledReward && (
               <button
                 type="button"
                 onClick={() => void handleDoubleCoins()}
                 className="sketch-btn bg-white w-full py-2 rounded-lg text-xs font-black"
               >
-                {profile.adFree
-                  ? '⚡ VIP Instant 2× Coins!'
-                  : '🎬 Watch Short Ad for 2× Coins!'}
+                {profile.adFree ? '⚡ VIP Instant 2× Coins!' : '🎬 Watch Short Ad for 2× Coins!'}
               </button>
             )}
 
-            {/* Wordle-Style Share Card */}
             <pre className="text-left font-mono text-xs p-2.5 rounded-lg bg-white border-2 border-stone-900 whitespace-pre-wrap">
               {shareText}
             </pre>

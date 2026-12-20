@@ -13,8 +13,10 @@
     "cap:open": "npx cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.4.0",
     "@capacitor/haptics": "^7.0.2",
+    "@supabase/supabase-js": "^2.120.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

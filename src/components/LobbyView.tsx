@@ -3,13 +3,22 @@ import { FIGHTERS, getFighterById, getUltimateById } from '../data/fighters';
 import { audioEngine } from '../engine/audioEngine';
 import { generateFriendCode, getTodayDateSeed } from '../engine/answerValidator';
 import { drawSketchFighter, drawSketchPaper, drawSpeechBubble } from '../engine/sketchRenderer';
+import {
+  isSupabaseConfigured,
+  joinLiveRoom,
+  type LiveRoomHandle,
+  type RoomPeer
+} from '../services/multiplayer';
 import type { PlayerProfile } from '../services/storage';
 
-export type DuelMode = 'quick' | 'daily' | 'friend' | 'demo';
+export type DuelMode = 'quick' | 'daily' | 'friend' | 'live' | 'demo';
 
 export interface StartDuelOptions {
   mode: DuelMode;
   seed?: string;
+  liveRoom?: LiveRoomHandle;
+  localPeer?: RoomPeer;
+  opponentPeer?: RoomPeer;
 }
 
 interface LobbyViewProps {
@@ -44,10 +53,29 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
   profileRef.current = profile;
 
   const [friendCode, setFriendCode] = useState(() => generateFriendCode());
-  const [showFriendPanel, setShowFriendPanel] = useState(false);
+  const [playerName, setPlayerName] = useState('PLAYER');
+  const [showRoomPanel, setShowRoomPanel] = useState(false);
+
+  // Live 2-Phone Supabase Room state
+  const [liveHandle, setLiveHandle] = useState<LiveRoomHandle | null>(null);
+  const [livePeers, setLivePeers] = useState<RoomPeer[]>([]);
+  const [liveStatus, setLiveStatus] = useState('');
+  const localPeerRef = useRef<RoomPeer | null>(null);
+  const peersRef = useRef<RoomPeer[]>([]);
+  const handleRef = useRef<LiveRoomHandle | null>(null);
+  const handedOffToArenaRef = useRef(false);
 
   const todaySeed = getTodayDateSeed();
   const dailyDone = profile.lastDailyDate === todaySeed;
+  const supabaseReady = isSupabaseConfigured();
+
+  useEffect(() => {
+    return () => {
+      if (!handedOffToArenaRef.current && handleRef.current) {
+        handleRef.current.leave();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,7 +93,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
       const h = canvas.height;
       drawSketchPaper(ctx, w, h, false);
 
-      // Dashed ring around central Slap Table
       ctx.strokeStyle = '#141414';
       ctx.lineWidth = 2.5;
       ctx.setLineDash([8, 6]);
@@ -74,13 +101,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Highlighter glow
       ctx.fillStyle = 'rgba(253, 224, 71, 0.48)';
       ctx.beginPath();
       ctx.ellipse(TABLE_POS.x, TABLE_POS.y + 14, 74, 34, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Doodled Slap Table
       ctx.fillStyle = '#e7d5b5';
       ctx.strokeStyle = '#141414';
       ctx.lineWidth = 3;
@@ -99,7 +124,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
       ctx.textAlign = 'center';
       ctx.fillText('→ SLAP TABLE ←', TABLE_POS.x, TABLE_POS.y + 5);
 
-      // Collect & Y-sort all characters
       const drawList: Array<{ y: number; draw: () => void }> = [];
 
       rivalsRef.current.forEach((r) => {
@@ -203,6 +227,76 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
     audioEngine.pop();
   };
 
+  const handleConnectLiveRoom = (isHost: boolean) => {
+    const cleanCode = (isHost ? generateFriendCode() : friendCode).trim().toUpperCase();
+    if (!cleanCode) return;
+    setFriendCode(cleanCode);
+
+    if (handleRef.current) {
+      handleRef.current.leave();
+    }
+
+    const peer: RoomPeer = {
+      playerId: `p-${Math.random().toString(36).slice(2, 8)}`,
+      name: playerName.trim().toUpperCase() || 'PLAYER',
+      fighterId: profile.fighterId,
+      ultId: profile.ultId,
+      isHost
+    };
+    localPeerRef.current = peer;
+    setLiveStatus('Connecting...');
+
+    const room = joinLiveRoom(cleanCode, peer, {
+      onPeerUpdate: (peers) => {
+        peersRef.current = peers;
+        setLivePeers(peers);
+      },
+      onMatchStart: (seed) => {
+        const opp = peersRef.current.find((p) => p.playerId !== peer.playerId);
+        if (handleRef.current && opp) {
+          handedOffToArenaRef.current = true;
+          onStartRef.current({
+            mode: 'live',
+            seed,
+            liveRoom: handleRef.current,
+            localPeer: peer,
+            opponentPeer: opp
+          });
+        }
+      },
+      onOpponentSubmission: () => {},
+      onNextRound: () => {},
+      onRematch: () => {},
+      onStatusChange: (status) => {
+        setLiveStatus(status === 'SUBSCRIBED' ? 'LIVE CONNECTED' : status);
+      }
+    });
+
+    if (room) {
+      handleRef.current = room;
+      setLiveHandle(room);
+      audioEngine.pop();
+    }
+  };
+
+  const handleLaunchLiveMatch = () => {
+    if (!handleRef.current || !localPeerRef.current) return;
+    const opp = peersRef.current.find((p) => p.playerId !== localPeerRef.current!.playerId);
+    if (!opp) return;
+    const matchSeed = `${handleRef.current.roomCode}-${Date.now().toString(36).slice(-4)}`;
+    handleRef.current.sendStartMatch(matchSeed);
+    handedOffToArenaRef.current = true;
+    onStartDuel({
+      mode: 'live',
+      seed: matchSeed,
+      liveRoom: handleRef.current,
+      localPeer: localPeerRef.current,
+      opponentPeer: opp
+    });
+  };
+
+  const opponentInRoom = livePeers.find((p) => p.playerId !== localPeerRef.current?.playerId);
+
   return (
     <section className="space-y-3">
       {/* Walkable Sketchbook Hangout Canvas */}
@@ -248,7 +342,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
           ✋ QUICK SLAP DUEL!! (150 HP K.O.)
         </button>
 
-        {/* Daily Gauntlet + Friend Seed Code */}
+        {/* Daily Gauntlet + Live 2-Phone / Friend Code */}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -261,58 +355,155 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ profile, onStartDuel }) =>
             type="button"
             onClick={() => {
               audioEngine.pop();
-              setShowFriendPanel((v) => !v);
+              setShowRoomPanel((v) => !v);
             }}
-            className="sketch-btn bg-white text-stone-950 py-2.5 px-2 rounded-xl text-xs font-black"
+            className="sketch-btn highlighter-cyan py-2.5 px-2 rounded-xl text-xs font-black"
           >
-            🤝 Friend Code
+            🌐 2-Phone Duel
           </button>
         </div>
 
-        {showFriendPanel && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const clean = friendCode.trim().toUpperCase() || generateFriendCode();
-              onStartDuel({ mode: 'friend', seed: clean });
-            }}
-            className="rounded-lg p-2.5 bg-yellow-50 border-2 border-stone-900 space-y-2 pop-slam"
-          >
-            <div className="text-xs font-bold text-stone-700">
-              Share a 4-letter code with a friend—both phones play the <strong>exact same prompts &amp; twists</strong>!
+        {/* 2-Phone Multiplayer & Friend Seed Panel */}
+        {showRoomPanel && (
+          <div className="rounded-lg p-3 bg-yellow-50 border-2 border-stone-950 space-y-2.5 pop-slam">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-black uppercase">🌐 2-Phone Multiplayer Room</span>
+              <span className="text-[11px] font-black px-1.5 py-0.5 rounded bg-white border border-stone-900">
+                {supabaseReady ? 'Realtime Ready' : 'Offline Seed Mode'}
+              </span>
             </div>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                maxLength={8}
-                value={friendCode}
-                onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
-                className="flex-1 min-w-0 font-mono uppercase text-xs font-black px-2.5 py-2 rounded-lg border-2 border-stone-950 bg-white"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.pop();
-                  setFriendCode(generateFriendCode());
-                }}
-                className="sketch-btn bg-white text-xs font-black px-2.5 py-1.5 rounded-lg"
-                title="Randomize code"
-              >
-                🎲
-              </button>
-              <button
-                type="submit"
-                className="sketch-btn highlighter-yellow text-xs font-black px-3 py-1.5 rounded-lg"
-              >
-                DUEL!
-              </button>
-            </div>
-          </form>
+
+            {liveHandle ? (
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center justify-between bg-white p-2 rounded-lg border-2 border-stone-950">
+                  <span>
+                    Room Code: <strong className="font-mono text-sm">{liveHandle.roomCode}</strong>
+                  </span>
+                  <span className="font-black text-emerald-700">{liveStatus}</span>
+                </div>
+                <div className="space-y-1">
+                  {livePeers.map((peer) => (
+                    <div
+                      key={peer.playerId}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded bg-white border border-stone-900 font-bold"
+                    >
+                      <span>
+                        {getFighterById(peer.fighterId).icon} {peer.name}
+                        {peer.playerId === localPeerRef.current?.playerId ? ' (YOU)' : ''}
+                      </span>
+                      <span className="text-[11px] uppercase">{peer.isHost ? 'HOST' : 'GUEST'}</span>
+                    </div>
+                  ))}
+                </div>
+                {opponentInRoom ? (
+                  localPeerRef.current?.isHost ? (
+                    <button
+                      type="button"
+                      onClick={handleLaunchLiveMatch}
+                      className="sketch-btn highlighter-yellow w-full py-2.5 rounded-lg font-black text-xs"
+                    >
+                      ⚡ START LIVE 1v1 SLAP DUEL!!
+                    </button>
+                  ) : (
+                    <div className="text-center font-black text-stone-700 py-1">
+                      Waiting for Host to start the duel...
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center font-bold text-stone-600 py-1">
+                    Share code <strong>{liveHandle.roomCode}</strong> with a friend to join!
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    liveHandle.leave();
+                    handleRef.current = null;
+                    setLiveHandle(null);
+                    setLivePeers([]);
+                  }}
+                  className="w-full text-xs font-black underline text-stone-600 cursor-pointer"
+                >
+                  Leave Room
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={playerName}
+                    onChange={(e) => setPlayerName(e.target.value.toUpperCase())}
+                    placeholder="Your Name"
+                    className="w-28 text-xs font-black px-2 py-1.5 rounded-lg border-2 border-stone-950 bg-white"
+                  />
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={friendCode}
+                    onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
+                    placeholder="CODE"
+                    className="flex-1 min-w-0 font-mono uppercase text-xs font-black px-2 py-1.5 rounded-lg border-2 border-stone-950 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.pop();
+                      setFriendCode(generateFriendCode());
+                    }}
+                    className="sketch-btn bg-white text-xs font-black px-2.5 py-1.5 rounded-lg"
+                    title="Random code"
+                  >
+                    🎲
+                  </button>
+                </div>
+
+                {supabaseReady ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleConnectLiveRoom(true)}
+                      className="sketch-btn highlighter-yellow py-2 rounded-lg text-xs font-black"
+                    >
+                      Host Live Room
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleConnectLiveRoom(false)}
+                      className="sketch-btn bg-white py-2 rounded-lg text-xs font-black"
+                    >
+                      Join {friendCode}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onStartDuel({
+                          mode: 'friend',
+                          seed: friendCode.trim().toUpperCase() || generateFriendCode()
+                        })
+                      }
+                      className="sketch-btn highlighter-yellow w-full py-2 rounded-lg text-xs font-black"
+                    >
+                      🤝 Start Synced Seed Duel ({friendCode})
+                    </button>
+                    <p className="text-[11px] font-bold text-stone-600 leading-snug">
+                      Tip: Add free Supabase keys in <code>.env</code> (see README) to unlock real-time 2-phone rooms &amp; crowd-sourced rarity!
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         <div className="flex items-center justify-between text-xs font-bold text-stone-700 pt-0.5">
           <span>
-            Active Ult: <strong className="text-stone-950">{getUltimateById(profile.ultId).name}</strong>
+            Active Ult:{' '}
+            <strong className="text-stone-950">{getUltimateById(profile.ultId).name}</strong>
           </span>
           <button
             type="button"

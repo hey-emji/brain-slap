@@ -1,7 +1,7 @@
 import type { TriviaCategory } from '../data/categories';
 import type { TwistModifier } from '../data/modifiers';
 
-export type RarityTier = 'MISS' | 'COMMON' | 'UNCOMMON' | 'RARE' | 'MYTHIC';
+export type RarityTier = 'MISS' | 'COMMON' | 'UNCOMMON' | 'RARE' | 'EPIC' | 'MYTHIC';
 
 export interface EvaluatedAnswer {
   valid: boolean;
@@ -78,10 +78,19 @@ export function levenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
+/**
+ * 5 Distinct Rarity Tiers:
+ * - COMMON   (10..29): Weak pat slap
+ * - UNCOMMON (30..52): Crisp cyan smack
+ * - RARE     (53..72): Heavy smack
+ * - EPIC     (73..88): Blazing Super Slap + flying props
+ * - MYTHIC   (89..99): Tekken/MK-style Full-Screen Ultimate K.O.!
+ */
 export function powerToTier(power: number): RarityTier {
-  if (power >= 85) return 'MYTHIC';
-  if (power >= 62) return 'RARE';
-  if (power >= 33) return 'UNCOMMON';
+  if (power >= 89) return 'MYTHIC';
+  if (power >= 73) return 'EPIC';
+  if (power >= 53) return 'RARE';
+  if (power >= 30) return 'UNCOMMON';
   if (power > 0) return 'COMMON';
   return 'MISS';
 }
@@ -89,7 +98,8 @@ export function powerToTier(power: number): RarityTier {
 export function evaluateAnswer(
   rawInput: string,
   category: TriviaCategory,
-  modifier: TwistModifier | null
+  modifier: TwistModifier | null,
+  dynamicOverrides?: Record<string, number>
 ): EvaluatedAnswer {
   const cleaned = (rawInput || '')
     .trim()
@@ -141,7 +151,8 @@ export function evaluateAnswer(
     };
   }
 
-  const power = category.answers[matched];
+  const basePower = category.answers[matched];
+  const power = dynamicOverrides?.[matched] ?? basePower;
   return {
     valid: true,
     key: matched,
@@ -163,10 +174,11 @@ export function pickRivalAnswer(
   }
   const roll = rng();
   let pool: string[];
-  if (roll < 0.34) pool = keys.filter((k) => category.answers[k] < 33);
-  else if (roll < 0.72) pool = keys.filter((k) => category.answers[k] >= 33 && category.answers[k] < 64);
-  else if (roll < 0.93) pool = keys.filter((k) => category.answers[k] >= 64 && category.answers[k] < 85);
-  else pool = keys.filter((k) => category.answers[k] >= 85);
+  if (roll < 0.28) pool = keys.filter((k) => category.answers[k] < 30);
+  else if (roll < 0.58) pool = keys.filter((k) => category.answers[k] >= 30 && category.answers[k] < 53);
+  else if (roll < 0.80) pool = keys.filter((k) => category.answers[k] >= 53 && category.answers[k] < 73);
+  else if (roll < 0.94) pool = keys.filter((k) => category.answers[k] >= 73 && category.answers[k] < 89);
+  else pool = keys.filter((k) => category.answers[k] >= 89);
 
   if (pool.length === 0) pool = keys;
   const pick = pool[Math.floor(rng() * pool.length)];
@@ -182,14 +194,21 @@ export function pickRivalAnswer(
 
 export function computeSlapDamage(winnerPower: number, loserValid: boolean): number {
   let dmg: number;
-  if (winnerPower >= 85) {
-    dmg = 82 + Math.round((winnerPower - 85) * 1.4);
-  } else if (winnerPower >= 62) {
-    dmg = 46 + Math.round((winnerPower - 62) * 0.8);
-  } else if (winnerPower < 33) {
-    dmg = 14;
+  if (winnerPower >= 89) {
+    // MYTHIC: 88..106 DMG
+    dmg = 88 + Math.round((winnerPower - 89) * 1.8);
+  } else if (winnerPower >= 73) {
+    // EPIC: 62..78 DMG
+    dmg = 62 + Math.round((winnerPower - 73) * 1.0);
+  } else if (winnerPower >= 53) {
+    // RARE: 40..54 DMG
+    dmg = 40 + Math.round((winnerPower - 53) * 0.7);
+  } else if (winnerPower >= 30) {
+    // UNCOMMON: 24..34 DMG
+    dmg = 24 + Math.round((winnerPower - 30) * 0.45);
   } else {
-    dmg = 28 + Math.round((winnerPower - 33) * 0.5);
+    // COMMON: 12 DMG weak pat
+    dmg = 12;
   }
   if (!loserValid) dmg += 10;
   return dmg;

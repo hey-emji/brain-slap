@@ -1,0 +1,10 @@
+{
+  "name": "BRAIN SLAP!",
+  "short_name": "Brain Slap",
+  "description": "Sketchbook Rare-Answer Trivia Slap Fighter — rarer answer = heavier slap!",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ede5d2",
+  "theme_color": "#fbf7ec"
+}

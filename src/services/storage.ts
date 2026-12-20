@@ -4,7 +4,7 @@ export interface DiscoveredWord {
   word: string;
   categoryTitle: string;
   power: number;
-  tier: 'RARE' | 'MYTHIC';
+  tier: 'RARE' | 'EPIC' | 'MYTHIC';
 }
 
 export interface PlayerProfile {
