@@ -1,4 +1,4 @@
-import type { UltimateId } from '../data/fighters';
+import { FIGHTERS, type UltimateId } from '../data/fighters';
 
 export interface DiscoveredWord {
   word: string;
@@ -22,14 +22,24 @@ export interface PlayerProfile {
 }
 
 const STORAGE_KEY = 'brain_slap_profile_v1';
+const VALID_FIGHTER_IDS = new Set(FIGHTERS.map((f) => f.id));
+
+const LEGACY_FIGHTER_MAP: Record<string, string> = {
+  punk: 'ryo',
+  nerd: 'kira',
+  rebel: 'akira',
+  sensei: 'ryo_blaze',
+  dj: 'kira_nova',
+  ace: 'akira_crimson'
+};
 
 export const DEFAULT_PROFILE: PlayerProfile = {
   coins: 150,
   wins: 0,
   matchesPlayed: 0,
-  fighterId: 'punk',
+  fighterId: 'ryo',
   ultId: 'giga',
-  ownedFighters: ['punk', 'nerd'],
+  ownedFighters: ['ryo', 'kira'],
   ownedUlts: ['giga'],
   adFree: false,
   dailyStreak: 0,
@@ -37,15 +47,28 @@ export const DEFAULT_PROFILE: PlayerProfile = {
   discoveredWords: []
 };
 
+function migrateFighterId(id: string): string {
+  if (VALID_FIGHTER_IDS.has(id)) return id;
+  return LEGACY_FIGHTER_MAP[id] ?? 'ryo';
+}
+
 export function loadProfile(): PlayerProfile {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_PROFILE };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+    const migratedOwned = Array.from(
+      new Set(
+        (parsed.ownedFighters?.length ? parsed.ownedFighters : DEFAULT_PROFILE.ownedFighters).map(
+          migrateFighterId
+        )
+      )
+    );
     return {
       ...DEFAULT_PROFILE,
       ...parsed,
-      ownedFighters: parsed.ownedFighters?.length ? parsed.ownedFighters : DEFAULT_PROFILE.ownedFighters,
+      fighterId: migrateFighterId(parsed.fighterId ?? 'ryo'),
+      ownedFighters: migratedOwned.length ? migratedOwned : DEFAULT_PROFILE.ownedFighters,
       ownedUlts: parsed.ownedUlts?.length ? parsed.ownedUlts : DEFAULT_PROFILE.ownedUlts,
       discoveredWords: Array.isArray(parsed.discoveredWords) ? parsed.discoveredWords : []
     };
@@ -58,6 +81,6 @@ export function saveProfile(profile: PlayerProfile): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
   } catch {
-    // Ignore storage quota errors in private browsing
+    // Ignore storage quota errors
   }
 }

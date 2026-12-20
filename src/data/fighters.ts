@@ -1,14 +1,9 @@
-export type HairStyle = 'spiky' | 'neat' | 'cap' | 'band' | 'bun' | 'mohawk';
-export type FighterProp = 'spike' | 'glasses' | 'cap' | 'headband' | 'headphones' | 'shades';
-
 export interface FighterSkin {
   id: string;
   name: string;
-  icon: string;
-  hair: HairStyle;
-  shirt: string;
+  title: string;
   accent: string;
-  prop: FighterProp;
+  badgeBg: string;
   price: number;
 }
 
@@ -22,19 +17,19 @@ export interface SlapUltimate {
 }
 
 export const FIGHTERS: FighterSkin[] = [
-  { id: 'punk',   name: 'Spiky Punk',   icon: '⚡', hair: 'spiky',  shirt: '#fde047', accent: '#ff2e4c', prop: 'spike',      price: 0 },
-  { id: 'nerd',   name: 'Quiz Boss',    icon: '🤓', hair: 'neat',   shirt: '#93c5fd', accent: '#f59e0b', prop: 'glasses',    price: 0 },
-  { id: 'rebel',  name: 'Cap Rebel',    icon: '🧢', hair: 'cap',    shirt: '#fca5a5', accent: '#22d3ee', prop: 'cap',        price: 90 },
-  { id: 'sensei', name: 'Slap Sensei',  icon: '🥋', hair: 'band',   shirt: '#f5f5f4', accent: '#ff2e4c', prop: 'headband',   price: 140 },
-  { id: 'dj',     name: 'Lo-Fi Beats',  icon: '🎧', hair: 'bun',    shirt: '#a7f3d0', accent: '#f97316', prop: 'headphones', price: 180 },
-  { id: 'ace',    name: 'Ink Ace',      icon: '🕶️', hair: 'mohawk', shirt: '#fdba74', accent: '#141414', prop: 'shades',     price: 240 }
+  { id: 'ryo',           name: 'RYO',           title: 'Solar Striker',  accent: '#fbbf24', badgeBg: '#78350f', price: 0 },
+  { id: 'kira',          name: 'KIRA',          title: 'Volt Prodigy',   accent: '#22d3ee', badgeBg: '#164e63', price: 0 },
+  { id: 'akira',         name: 'AKIRA',         title: 'Street King',    accent: '#fb923c', badgeBg: '#7c2d12', price: 90 },
+  { id: 'ryo_blaze',     name: 'AZURE RYO',     title: 'Frost Dragon',   accent: '#38bdf8', badgeBg: '#0c4a6e', price: 140 },
+  { id: 'kira_nova',     name: 'NOVA KIRA',     title: 'Starlight',      accent: '#f472b6', badgeBg: '#831843', price: 180 },
+  { id: 'akira_crimson', name: 'CRIMSON AKIRA', title: 'Red Overlord',   accent: '#f43f5e', badgeBg: '#881337', price: 240 }
 ];
 
 export const ULTIMATES: SlapUltimate[] = [
-  { id: 'giga',   name: 'Golden Giga-Slap',     desc: 'Giant glowing highlighter-gold palm + seismic hitstop', price: 0 },
-  { id: 'flurry', name: '100-Hand Doodle Rush', desc: 'Rapid 6-hit sketch barrage into a mega finisher',       price: 120 },
-  { id: 'eraser', name: 'Red-Marker Eraser',    desc: 'Bold crimson cross-out slash strokes across your rival', price: 160 },
-  { id: 'meteor', name: 'Origami Paper Meteor', desc: 'Drops a giant crumpled notebook boulder mid-slap!',      price: 220 }
+  { id: 'giga',   name: 'Solar Palm Overdrive',  desc: 'Blazing golden anime shockwave + seismic hitstop',       price: 0 },
+  { id: 'flurry', name: '100-Palm Meteor Rush',  desc: 'Rapid 6-hit hyper-speed anime barrage into K.O. finish', price: 120 },
+  { id: 'eraser', name: 'Crimson Dimension Cut', desc: 'Tears glowing crimson energy slashes across the stage',  price: 160 },
+  { id: 'meteor', name: 'Skybreaker Impact',     desc: 'Drops a blazing energy meteor directly onto your rival', price: 220 }
 ];
 
 export function getFighterById(id: string): FighterSkin {

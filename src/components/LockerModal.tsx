@@ -50,21 +50,58 @@ export const LockerModal: React.FC<LockerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="paper-card rounded-xl max-w-sm w-full p-4 space-y-3.5 max-h-[88vh] overflow-y-auto pop-slam">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="glass-hud rounded-2xl max-w-sm w-full p-4 space-y-4 max-h-[88dvh] overflow-y-auto slam-in">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-black">✏️ Doodle Locker</h2>
-          <span className="text-xs font-black px-2 py-0.5 rounded bg-yellow-300 border-2 border-stone-950">
+          <h2 className="anime-title text-xl text-white">🥋 Fighter Roster</h2>
+          <span className="text-xs font-black px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/50">
             🪙 {profile.coins}
           </span>
         </div>
-        <p className="text-xs font-bold text-stone-600">
-          100% cosmetic (zero pay-to-win). Earn coins from K.O. duels to unlock illustrated fighters &amp; Mythic Ultimates!
-        </p>
 
-        <div className="space-y-1.5">
-          <div className="text-xs font-black uppercase text-stone-700">
-            Mythic Ultimate Finishers (89+ PWR)
+        {/* Fighters Grid */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+            HD Anime Fighters (Cosmetic Only)
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {FIGHTERS.map((f) => {
+              const owned = profile.ownedFighters.includes(f.id);
+              const equipped = profile.fighterId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => handleSelectFighter(f.id, f.price)}
+                  className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1 transition cursor-pointer ${
+                    equipped
+                      ? 'bg-amber-400/20 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                      : 'bg-slate-900/80 border-white/15 hover:border-white/35'
+                  }`}
+                >
+                  <img
+                    src={getSpriteUrl(f.id, 'idle')}
+                    alt={f.name}
+                    className="w-16 h-16 object-contain"
+                  />
+                  <div className="text-[11px] font-black text-white leading-tight">{f.name}</div>
+                  <div
+                    className={`text-[10px] font-black uppercase ${
+                      equipped ? 'text-amber-300' : owned ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {equipped ? 'ACTIVE' : owned ? 'SELECT' : `🪙 ${f.price}`}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Mythic Ultimates */}
+        <div className="space-y-2">
+          <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+            Mythic Ultimates (Triggered at 89+ PWR)
           </div>
           <div className="space-y-1.5">
             {ULTIMATES.map((u) => {
@@ -75,51 +112,23 @@ export const LockerModal: React.FC<LockerModalProps> = ({
                   key={u.id}
                   type="button"
                   onClick={() => handleSelectUlt(u.id, u.price)}
-                  className={`sketch-btn w-full text-left p-2.5 rounded-lg flex items-center justify-between gap-2 ${
-                    equipped ? 'highlighter-yellow' : 'bg-white'
+                  className={`w-full text-left p-2.5 rounded-xl border flex items-center justify-between gap-2 transition cursor-pointer ${
+                    equipped
+                      ? 'bg-amber-400/20 border-amber-400'
+                      : 'bg-slate-900/80 border-white/15 hover:border-white/35'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-black">{u.name}</div>
-                    <div className="text-xs font-bold text-stone-600 leading-snug">{u.desc}</div>
+                    <div className="text-xs font-black text-white">{u.name}</div>
+                    <div className="text-[11px] text-slate-400 leading-snug">{u.desc}</div>
                   </div>
-                  <span className="text-xs font-black shrink-0">
-                    {equipped ? 'ACTIVE' : owned ? 'EQUIP' : `🪙 ${u.price}`}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="text-xs font-black uppercase text-stone-700">Sketchbook Fighters</div>
-          <div className="grid grid-cols-3 gap-2">
-            {FIGHTERS.map((f) => {
-              const owned = profile.ownedFighters.includes(f.id);
-              const equipped = profile.fighterId === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => handleSelectFighter(f.id, f.price)}
-                  className={`sketch-btn p-2 rounded-lg text-center space-y-1 flex flex-col items-center ${
-                    equipped ? 'highlighter-yellow' : 'bg-white'
-                  }`}
-                >
-                  <img
-                    src={getSpriteUrl(f.id, 'idle')}
-                    alt={f.name}
-                    className="w-14 h-14 object-contain"
-                  />
-                  <div className="text-xs font-black leading-tight">{f.name}</div>
-                  <div
-                    className={`text-xs font-black ${
-                      owned ? 'text-emerald-700' : 'text-red-600'
+                  <span
+                    className={`text-[11px] font-black shrink-0 ${
+                      equipped ? 'text-amber-300' : owned ? 'text-emerald-400' : 'text-rose-400'
                     }`}
                   >
-                    {equipped ? 'ON' : owned ? 'WEAR' : `🪙 ${f.price}`}
-                  </div>
+                    {equipped ? 'ON' : owned ? 'EQUIP' : `🪙 ${u.price}`}
+                  </span>
                 </button>
               );
             })}
@@ -129,9 +138,9 @@ export const LockerModal: React.FC<LockerModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="sketch-btn highlighter-yellow w-full py-2.5 rounded-lg text-xs font-black"
+          className="anime-btn-gold w-full py-2.5 rounded-xl text-xs font-black uppercase tracking-wider"
         >
-          DONE
+          Done
         </button>
       </div>
     </div>

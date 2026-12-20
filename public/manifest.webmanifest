@@ -1,12 +1,12 @@
 {
   "name": "BRAIN SLAP!",
   "short_name": "Brain Slap",
-  "description": "Sketchbook Rare-Answer Trivia Slap Fighter — rarer answer = heavier slap!",
+  "description": "HD Anime Rare-Answer Trivia Slap Fighter — rarer answer = heavier slap!",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#ede5d2",
-  "theme_color": "#fbf7ec",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
   "icons": [
     {
       "src": "/assets/icon-192.png",

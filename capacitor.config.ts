@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'Brain Slap!',
   webDir: 'dist',
   android: {
-    backgroundColor: '#f6f0e1',
+    backgroundColor: '#070b14',
     allowMixedContent: false
   },
   plugins: {

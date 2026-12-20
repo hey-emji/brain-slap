@@ -35,60 +35,60 @@ export const StoreModal: React.FC<StoreModalProps> = ({
     onUpdateProfile((prev) => ({ ...prev, adFree: !prev.adFree }));
     setStatusMsg(
       !profile.adFree
-        ? '⭐ Ad-Free VIP Pass activated (Prototype preview — wire to Google Play Billing in prod)!'
-        : 'Returned to Free Ad-Supported tier.'
+        ? '⭐ Ad-Free VIP Pass activated (Test preview — ready for Play Billing)!'
+        : 'Switched back to Free Ad-Supported tier.'
     );
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="paper-card rounded-xl max-w-sm w-full p-4 space-y-3.5 pop-slam">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="glass-hud rounded-2xl max-w-sm w-full p-4 space-y-4 slam-in">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-black">⭐ Ad-Free &amp; Perks</h2>
-          <span className="text-xs font-black px-2 py-0.5 rounded bg-yellow-300 border-2 border-stone-950">
+          <h2 className="anime-title text-xl text-white">⭐ VIP &amp; Perks</h2>
+          <span className="text-xs font-black px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/50">
             🪙 {profile.coins}
           </span>
         </div>
 
-        {/* One-Time Ad-Free Upgrade Card */}
-        <div className="rounded-xl p-3.5 bg-yellow-100 border-2 border-stone-950 space-y-2">
+        {/* One-Time Ad-Free Upgrade */}
+        <div className="rounded-xl p-3.5 bg-gradient-to-br from-amber-500/20 to-orange-600/15 border border-amber-400/60 space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-black">🚫 Ad-Free VIP Pass</span>
-            <span className="text-xs font-black px-2 py-0.5 rounded bg-white border-2 border-stone-950">
-              $3.99 One-Time
+            <span className="text-sm font-black text-amber-300 uppercase">🚫 Ad-Free VIP Pass</span>
+            <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950">
+              $3.99 Once
             </span>
           </div>
-          <ul className="text-xs font-bold text-stone-700 space-y-1 list-disc pl-4">
+          <ul className="text-xs text-slate-200 space-y-1 list-disc pl-4">
             <li>Permanently removes all post-match interstitial ads</li>
-            <li>Instant Category Rerolls &amp; 2× Coin boosts with zero video wait</li>
-            <li>Gold <strong>VIP</strong> badge in Sketchbook Lobby</li>
+            <li>Instant Category Rerolls &amp; 2× Coin boosts (zero wait)</li>
+            <li>Gold <strong className="text-amber-300">VIP</strong> badge in the Hub</li>
           </ul>
           <button
             type="button"
             onClick={handleToggleAdFree}
-            className={`sketch-btn w-full py-2.5 rounded-lg text-xs font-black ${
-              profile.adFree ? 'bg-white text-stone-950' : 'highlighter-yellow'
+            className={`w-full py-2.5 rounded-xl text-xs font-black uppercase tracking-wider ${
+              profile.adFree ? 'anime-btn-dark' : 'anime-btn-gold'
             }`}
           >
-            {profile.adFree ? '✓ VIP ACTIVE (Tap to Test Free Mode)' : 'UNLOCK AD-FREE VIP (TEST)'}
+            {profile.adFree ? '✓ VIP ACTIVE (Tap to Test Free)' : 'UNLOCK AD-FREE VIP (TEST)'}
           </button>
         </div>
 
-        {/* Ethical Rewarded Ad Coin Drop */}
-        <div className="rounded-xl p-3 bg-white border-2 border-stone-950 space-y-2">
+        {/* Optional Rewarded Coin Boost */}
+        <div className="rounded-xl p-3 bg-slate-900/85 border border-white/15 space-y-2">
           <div className="flex items-center justify-between text-xs font-black">
-            <span>🎬 Optional Coin Boost</span>
-            <span className="text-emerald-700">+🪙 60 Coins</span>
+            <span className="text-white">🎬 Optional Coin Boost</span>
+            <span className="text-emerald-400">+🪙 60 Coins</span>
           </div>
           {adProgress !== null ? (
             <div className="space-y-1">
-              <div className="h-2.5 rounded-full bg-stone-200 border border-stone-950 overflow-hidden">
+              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full bg-yellow-400 transition-all duration-150"
+                  className="h-full bg-amber-400 transition-all duration-150"
                   style={{ width: `${adProgress}%` }}
                 />
               </div>
-              <div className="text-xs font-bold text-center text-stone-600">
+              <div className="text-[11px] font-bold text-center text-slate-400">
                 Playing optional rewarded ad...
               </div>
             </div>
@@ -96,15 +96,15 @@ export const StoreModal: React.FC<StoreModalProps> = ({
             <button
               type="button"
               onClick={() => void handleRewardedCoins()}
-              className="sketch-btn bg-stone-100 w-full py-2 rounded-lg text-xs font-black"
+              className="anime-btn-dark w-full py-2.5 rounded-xl text-xs font-black uppercase"
             >
-              {profile.adFree ? '⚡ Claim Instant VIP Coins (+60)' : '▶ Watch Short Ad for +60 Coins'}
+              {profile.adFree ? '⚡ Claim Instant VIP Coins (+60)' : '▶ Watch Short Ad (+60 Coins)'}
             </button>
           )}
         </div>
 
         {statusMsg && (
-          <div className="text-xs font-black text-center text-emerald-800 bg-emerald-100 border-2 border-emerald-700 rounded-lg p-2">
+          <div className="text-xs font-bold text-center text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded-xl p-2">
             {statusMsg}
           </div>
         )}
@@ -112,9 +112,9 @@ export const StoreModal: React.FC<StoreModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="sketch-btn bg-white w-full py-2.5 rounded-lg text-xs font-black"
+          className="anime-btn-dark w-full py-2.5 rounded-xl text-xs font-black uppercase"
         >
-          CLOSE
+          Close
         </button>
       </div>
     </div>

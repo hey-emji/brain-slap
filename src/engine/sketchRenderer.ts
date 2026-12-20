@@ -1,5 +1,5 @@
 import type { FighterSkin } from '../data/fighters';
-import { getSpriteImage, type SpritePose } from './spriteLoader';
+import { getSpriteImage, getStageImage, type SpritePose } from './spriteLoader';
 
 export type FighterPose = 'idle' | 'windup' | 'slap' | 'pat' | 'clash';
 
@@ -19,53 +19,68 @@ export interface DrawFighterConfig {
   tick?: number;
 }
 
-export function drawSketchPaper(
+/**
+ * Draws the full-bleed HD painted anime rooftop tournament stage with subtle atmospheric shine.
+ */
+export function drawAnimeStage(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   darkCutin = false
 ): void {
   if (darkCutin) {
-    ctx.fillStyle = '#111113';
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.7);
+    grad.addColorStop(0, '#1e1b4b');
+    grad.addColorStop(0.55, '#090d1a');
+    grad.addColorStop(1, '#02040a');
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
     return;
   }
-  ctx.fillStyle = '#faf5e8';
-  ctx.fillRect(0, 0, w, h);
 
-  // Notebook horizontal ruled lines
-  ctx.strokeStyle = 'rgba(100, 116, 139, 0.12)';
-  ctx.lineWidth = 1;
-  for (let y = 24; y < h; y += 26) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
+  const stage = getStageImage();
+  if (stage) {
+    // Cover-fit the 9:16 painted stage cleanly across any phone aspect ratio
+    const imgRatio = stage.naturalWidth / stage.naturalHeight;
+    const canvasRatio = w / h;
+    let dw = w;
+    let dh = h;
+    let dx = 0;
+    let dy = 0;
+    if (canvasRatio > imgRatio) {
+      dh = w / imgRatio;
+      dy = (h - dh) * 0.52;
+    } else {
+      dw = h * imgRatio;
+      dx = (w - dw) / 2;
+    }
+    ctx.drawImage(stage, dx, dy, dw, dh);
+
+    // Subtle top & bottom readability vignettes for floating arcade HUD
+    const topVig = ctx.createLinearGradient(0, 0, 0, h * 0.24);
+    topVig.addColorStop(0, 'rgba(6, 11, 24, 0.62)');
+    topVig.addColorStop(1, 'rgba(6, 11, 24, 0)');
+    ctx.fillStyle = topVig;
+    ctx.fillRect(0, 0, w, h * 0.24);
+
+    const botVig = ctx.createLinearGradient(0, h * 0.74, 0, h);
+    botVig.addColorStop(0, 'rgba(6, 11, 24, 0)');
+    botVig.addColorStop(1, 'rgba(6, 11, 24, 0.76)');
+    ctx.fillStyle = botVig;
+    ctx.fillRect(0, h * 0.74, w, h * 0.26);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#0c4a6e');
+    sky.addColorStop(0.5, '#38bdf8');
+    sky.addColorStop(1, '#1e293b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
   }
-
-  // Red vertical sketchbook margin line
-  ctx.strokeStyle = 'rgba(239, 68, 68, 0.14)';
-  ctx.beginPath();
-  ctx.moveTo(34, 0);
-  ctx.lineTo(34, h);
-  ctx.stroke();
-
-  // Subtle binder punch holes on left margin
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.08)';
-  for (let y = 52; y < h; y += 110) {
-    ctx.beginPath();
-    ctx.arc(15, y, 7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Faint coffee cup ring stain
-  ctx.strokeStyle = 'rgba(146, 108, 66, 0.08)';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(w - 38, 42, 32, 0, Math.PI * 2);
-  ctx.stroke();
 }
 
+/**
+ * Sleek metallic & neon-trimmed Championship Slap Table centered in the anime ring.
+ */
 export function drawSlapTable(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -73,73 +88,81 @@ export function drawSlapTable(
   cracked = false
 ): void {
   ctx.save();
-  // Table ground shadow
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.14)';
+  // Ground contact shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
   ctx.beginPath();
-  ctx.ellipse(cx, topY + 72, 78, 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, topY + 82, 74, 14, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Legs with cross-bracing
-  ctx.strokeStyle = '#141414';
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = 'round';
-  ctx.fillStyle = '#c8b28e';
+  // Dark steel support pillars
+  const legGrad = ctx.createLinearGradient(cx - 50, topY, cx + 50, topY + 75);
+  legGrad.addColorStop(0, '#475569');
+  legGrad.addColorStop(0.5, '#1e293b');
+  legGrad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = legGrad;
+  ctx.strokeStyle = '#020617';
+  ctx.lineWidth = 2.5;
 
-  // Back legs
-  ctx.fillRect(cx - 50, topY + 24, 9, 44);
-  ctx.strokeRect(cx - 50, topY + 24, 9, 44);
-  ctx.fillRect(cx + 41, topY + 24, 9, 44);
-  ctx.strokeRect(cx + 41, topY + 24, 9, 44);
+  // Back & front sleek pedestals
+  ctx.fillRect(cx - 46, topY + 24, 14, 54);
+  ctx.strokeRect(cx - 46, topY + 24, 14, 54);
+  ctx.fillRect(cx + 32, topY + 24, 14, 54);
+  ctx.strokeRect(cx + 32, topY + 24, 14, 54);
 
-  // Front legs
-  ctx.fillStyle = '#dec9a4';
-  ctx.fillRect(cx - 64, topY + 24, 11, 48);
-  ctx.strokeRect(cx - 64, topY + 24, 11, 48);
-  ctx.fillRect(cx + 53, topY + 24, 11, 48);
-  ctx.strokeRect(cx + 53, topY + 24, 11, 48);
+  // Center crossbar
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(cx - 32, topY + 48, 64, 10);
+  ctx.strokeRect(cx - 32, topY + 48, 64, 10);
 
-  // Wooden perspective tabletop
-  ctx.fillStyle = '#e7d5b5';
+  // Perspective chrome tabletop
+  const topGrad = ctx.createLinearGradient(cx - 64, topY, cx + 64, topY + 28);
+  topGrad.addColorStop(0, '#cbd5e1');
+  topGrad.addColorStop(0.5, '#94a3b8');
+  topGrad.addColorStop(1, '#475569');
+  ctx.fillStyle = topGrad;
   ctx.beginPath();
-  ctx.moveTo(cx - 60, topY);
-  ctx.lineTo(cx + 60, topY);
-  ctx.lineTo(cx + 74, topY + 24);
-  ctx.lineTo(cx - 74, topY + 24);
+  ctx.moveTo(cx - 54, topY);
+  ctx.lineTo(cx + 54, topY);
+  ctx.lineTo(cx + 68, topY + 24);
+  ctx.lineTo(cx - 68, topY + 24);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  // Front thickness lip
-  ctx.fillStyle = '#cdb58d';
-  ctx.fillRect(cx - 74, topY + 24, 148, 8);
-  ctx.strokeRect(cx - 74, topY + 24, 148, 8);
-
-  // Hand-drawn wood grain sketch strokes
-  ctx.strokeStyle = 'rgba(20, 20, 20, 0.22)';
-  ctx.lineWidth = 1.4;
+  // Glowing dual energy strips on tabletop (Cyan vs Gold!)
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(cx - 50, topY + 7);
-  ctx.lineTo(cx + 44, topY + 7);
-  ctx.moveTo(cx - 58, topY + 18);
-  ctx.lineTo(cx + 52, topY + 18);
+  ctx.moveTo(cx - 34, topY + 5);
+  ctx.lineTo(cx - 42, topY + 19);
   ctx.stroke();
 
-  // Impact crack on heavy/mythic rounds
+  ctx.strokeStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.moveTo(cx + 34, topY + 5);
+  ctx.lineTo(cx + 42, topY + 19);
+  ctx.stroke();
+
+  // Front armored metallic bevel
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(cx - 68, topY + 24, 136, 9);
+  ctx.strokeRect(cx - 68, topY + 24, 136, 9);
+
+  // Center gold emblem dot
+  ctx.fillStyle = cracked ? '#f43f5e' : '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(cx, topY + 12, 5, 0, Math.PI * 2);
+  ctx.fill();
+
   if (cracked) {
-    ctx.strokeStyle = '#141414';
+    ctx.strokeStyle = '#fef08a';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx - 4, topY + 2);
-    ctx.lineTo(cx + 6, topY + 12);
-    ctx.lineTo(cx - 2, topY + 22);
+    ctx.moveTo(cx - 12, topY + 4);
+    ctx.lineTo(cx + 4, topY + 12);
+    ctx.lineTo(cx - 5, topY + 22);
     ctx.stroke();
   }
-
-  // Hand-lettered table label
-  ctx.fillStyle = '#141414';
-  ctx.font = '900 11px "Comic Sans MS", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('→ SLAP TABLE ←', cx, topY + 16);
   ctx.restore();
 }
 
@@ -151,21 +174,24 @@ export function drawSpeechBubble(
 ): void {
   if (!text) return;
   ctx.save();
-  ctx.font = 'bold 11px "Comic Sans MS", sans-serif';
-  const tw = Math.max(30, ctx.measureText(text).width + 14);
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#141414';
+  ctx.font = '800 12px Inter, system-ui, sans-serif';
+  const tw = Math.max(40, ctx.measureText(text).width + 20);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.strokeStyle = '#fbbf24';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(x - tw / 2, y - 22, tw, 22, 8);
+  ctx.roundRect(x - tw / 2, y - 26, tw, 26, 10);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#141414';
+  ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
-  ctx.fillText(text, x, y - 7);
+  ctx.fillText(text, x, y - 9);
   ctx.restore();
 }
 
+/**
+ * Bold Street Fighter / Anime Arcade impact graphic callout styled across all 5 Rarity Tiers.
+ */
 export function drawJaggedBurst(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -176,19 +202,30 @@ export function drawJaggedBurst(
 ): void {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(-0.04);
+  ctx.rotate(-0.045);
 
   const isMythic = tier === 'MYTHIC';
   const isEpic = tier === 'EPIC';
   const isRare = tier === 'RARE';
 
-  const spikes = isMythic ? 16 : isEpic ? 14 : 12;
-  const rx = isMythic ? 154 : isEpic ? 138 : 118;
-  const ry = isMythic ? 56 : isEpic ? 48 : 42;
+  const spikes = isMythic ? 18 : isEpic ? 14 : 12;
+  const rx = isMythic ? 172 : isEpic ? 152 : 132;
+  const ry = isMythic ? 54 : isEpic ? 46 : 40;
+
+  // Outer glow shadow
+  ctx.shadowColor = isMythic
+    ? 'rgba(251, 191, 36, 0.85)'
+    : isEpic
+    ? 'rgba(244, 63, 94, 0.75)'
+    : isRare
+    ? 'rgba(56, 189, 248, 0.7)'
+    : 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = isMythic ? 24 : 14;
+
   ctx.beginPath();
   for (let i = 0; i < spikes * 2; i++) {
     const a = (i / (spikes * 2)) * Math.PI * 2;
-    const mult = i % 2 === 0 ? 1.15 : 0.82;
+    const mult = i % 2 === 0 ? 1.14 : 0.84;
     const px = Math.cos(a) * rx * mult;
     const py = Math.sin(a) * ry * mult;
     if (i === 0) ctx.moveTo(px, py);
@@ -196,45 +233,60 @@ export function drawJaggedBurst(
   }
   ctx.closePath();
 
-  ctx.fillStyle = isMythic
-    ? '#fde047'
-    : isEpic
-    ? '#fb923c'
-    : isRare
-    ? '#bae6fd'
-    : tier === 'UNCOMMON'
-    ? '#ecfeff'
-    : '#f5f5f4';
-  ctx.strokeStyle = isMythic || isEpic ? '#ff2e4c' : '#141414';
-  ctx.lineWidth = isMythic ? 5.5 : isEpic ? 4.5 : 3.5;
+  const fillGrad = ctx.createLinearGradient(0, -ry, 0, ry);
+  if (isMythic) {
+    fillGrad.addColorStop(0, '#fef08a');
+    fillGrad.addColorStop(0.55, '#f59e0b');
+    fillGrad.addColorStop(1, '#ea580c');
+  } else if (isEpic) {
+    fillGrad.addColorStop(0, '#fb923c');
+    fillGrad.addColorStop(1, '#e11d48');
+  } else if (isRare) {
+    fillGrad.addColorStop(0, '#38bdf8');
+    fillGrad.addColorStop(1, '#2563eb');
+  } else if (tier === 'UNCOMMON') {
+    fillGrad.addColorStop(0, '#2dd4bf');
+    fillGrad.addColorStop(1, '#0d9488');
+  } else {
+    fillGrad.addColorStop(0, '#334155');
+    fillGrad.addColorStop(1, '#0f172a');
+  }
+
+  ctx.fillStyle = fillGrad;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = isMythic ? 4 : 3;
   ctx.fill();
   ctx.stroke();
 
-  ctx.strokeStyle = '#141414';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#141414';
-  ctx.font = isMythic
-    ? '900 22px "Comic Sans MS", sans-serif'
-    : isEpic
-    ? '900 20px "Comic Sans MS", sans-serif'
-    : '900 18px "Comic Sans MS", sans-serif';
+  ctx.shadowBlur = 0;
   ctx.textAlign = 'center';
-  ctx.fillText(title, 0, -2);
 
-  ctx.font = 'bold 12px "Comic Sans MS", sans-serif';
-  ctx.fillStyle = isMythic || isEpic ? '#991b1b' : '#44403c';
+  // Bold italicized fighting-game impact headline
+  ctx.font = isMythic
+    ? 'italic 900 24px Inter, system-ui, sans-serif'
+    : isEpic
+    ? 'italic 900 21px Inter, system-ui, sans-serif'
+    : 'italic 900 18px Inter, system-ui, sans-serif';
+
+  ctx.strokeStyle = '#020617';
+  ctx.lineWidth = 5;
+  ctx.strokeText(title, 0, -1);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(title, 0, -1);
+
+  ctx.font = '800 12px Inter, system-ui, sans-serif';
+  ctx.lineWidth = 3.5;
+  ctx.strokeText(sub, 0, 18);
+  ctx.fillStyle = isMythic ? '#fef9c3' : '#f8fafc';
   ctx.fillText(sub, 0, 18);
   ctx.restore();
 }
 
 /**
- * Renders the illustrated Concept H Sketchbook fighter sprite with
- * WarioWare-style sketch-boil breathing, lunge motion, neon highlighter smears,
- * and comedic recoil squash-and-stretch!
+ * Renders an HD cel-shaded Anime Fighter sprite with breathing, dynamic attack lunge,
+ * glowing energy shockwaves, and knockback physics.
  */
-export function drawSketchFighter(ctx: CanvasRenderingContext2D, cfg: DrawFighterConfig): void {
+export function drawAnimeFighter(ctx: CanvasRenderingContext2D, cfg: DrawFighterConfig): void {
   const {
     x,
     y,
@@ -251,7 +303,6 @@ export function drawSketchFighter(ctx: CanvasRenderingContext2D, cfg: DrawFighte
     tick = 0
   } = cfg;
 
-  // Map combat pose -> illustrated keyframe sprite
   let spritePose: SpritePose = 'idle';
   if (hurt > 0.12 || dizzy) spritePose = 'hurt';
   else if (pose === 'windup') spritePose = 'windup';
@@ -259,108 +310,80 @@ export function drawSketchFighter(ctx: CanvasRenderingContext2D, cfg: DrawFighte
 
   const img = getSpriteImage(fighter.id, spritePose);
 
-  // Dynamic position offsets (lunge forward on slap, knock back on recoil!)
   let lungeX = 0;
-  if (pose === 'slap') lungeX = dir * (28 + slapT * 42);
+  if (pose === 'slap') lungeX = dir * (28 + slapT * 52);
   else if (pose === 'pat') lungeX = dir * (16 + Math.sin(slapT * Math.PI * 4) * 10);
-  else if (pose === 'clash') lungeX = dir * 34;
-  else if (pose === 'windup') lungeX = -dir * 12;
+  else if (pose === 'clash') lungeX = dir * 38;
+  else if (pose === 'windup') lungeX = -dir * 16;
 
-  const knockX = recoil * -dir * 46;
+  const knockX = recoil * -dir * 52;
+  const breathe = Math.sin(tick * 0.09);
 
-  // WarioWare-style rhythmic sketch-boil squash & stretch (snaps every 6 frames for hand-drawn feel!)
-  const boilStep = Math.floor(tick / 6);
-  const breathe = Math.sin(tick * 0.11);
-  let sx = 1 + (pose === 'idle' ? breathe * 0.025 : 0);
-  let sy = 1 - (pose === 'idle' ? breathe * 0.025 : 0);
-  let rot = pose === 'idle' ? ((boilStep % 2 === 0 ? 1 : -1) * 0.012) : 0;
+  let sx = 1 + (pose === 'idle' ? breathe * 0.018 : 0);
+  let sy = 1 - (pose === 'idle' ? breathe * 0.018 : 0);
+  let rot = 0;
 
   if (pose === 'windup') {
-    sx = 1.04;
-    sy = 0.96;
-    rot = -0.05;
-  } else if (pose === 'slap') {
-    sx = 1.12;
-    sy = 0.94;
-    rot = 0.04;
-  } else if (pose === 'pat') {
-    sx = 0.92;
-    sy = 0.96;
-  } else if (hurt > 0.08) {
-    sx = 1 + hurt * 0.16;
-    sy = 1 - hurt * 0.14;
-    rot = -hurt * 0.22;
-  } else if (dizzy) {
-    rot = -0.28 + Math.sin(tick * 0.12) * 0.06;
-  } else if (smug) {
+    sx = 1.03;
+    sy = 0.97;
     rot = -0.04;
+  } else if (pose === 'slap') {
+    sx = 1.1;
+    sy = 0.95;
+    rot = 0.03;
+  } else if (pose === 'pat') {
+    sx = 0.9;
+    sy = 0.95;
+  } else if (hurt > 0.08) {
+    sx = 1 + hurt * 0.14;
+    sy = 1 - hurt * 0.12;
+    rot = -hurt * 0.2;
+  } else if (dizzy) {
+    rot = -0.22 + Math.sin(tick * 0.11) * 0.05;
+  } else if (smug) {
+    rot = -0.03;
   }
 
   ctx.save();
-  // Anchor at character's feet (y + 56 matches ground plane)
-  const footY = y + 58;
+  const footY = y + 72;
   ctx.translate(x + lungeX + knockX, footY);
 
-  // Floor ink shadow
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.16)';
+  // Soft stage contact shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
   ctx.beginPath();
-  ctx.ellipse(0, -2, 36 * scale, 8 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, -4, 48 * scale, 11 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Golden/Crimson Mythic aura pulse behind fighter during windup/slap
+  // Blazing anime aura ring on Mythic/Epic charge & slap
   if (ultGlow && (pose === 'windup' || pose === 'slap')) {
-    const auraR = (68 + Math.sin(tick * 0.5) * 9) * scale;
-    const grad = ctx.createRadialGradient(0, -68 * scale, 10, 0, -68 * scale, auraR);
-    grad.addColorStop(0, 'rgba(253, 224, 71, 0.85)');
-    grad.addColorStop(0.55, 'rgba(255, 46, 76, 0.42)');
-    grad.addColorStop(1, 'rgba(255, 46, 76, 0)');
+    const auraR = (92 + Math.sin(tick * 0.45) * 10) * scale;
+    const grad = ctx.createRadialGradient(0, -96 * scale, 12, 0, -96 * scale, auraR);
+    grad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+    grad.addColorStop(0.5, 'rgba(249, 115, 22, 0.42)');
+    grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(0, -68 * scale, auraR, 0, Math.PI * 2);
+    ctx.arc(0, -96 * scale, auraR, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Flip horizontally for right-side fighter & apply squash/stretch from feet
   ctx.scale(dir * scale * sx, scale * sy);
   ctx.rotate(rot);
 
-  // Explosive additive highlighter smear arc on slap!
-  if (pose === 'slap' && slapT > 0.15) {
-    ctx.save();
-    ctx.strokeStyle = ultGlow ? 'rgba(255, 46, 76, 0.72)' : 'rgba(253, 224, 71, 0.78)';
-    ctx.lineWidth = ultGlow ? 22 : 12;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-48, -74);
-    ctx.quadraticCurveTo(22, -124, 88, -78);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  const drawSize = 152;
+  const drawSize = 210;
   if (img) {
-    // Draw foot-anchored illustrated transparent sprite!
-    ctx.drawImage(img, -drawSize / 2, -drawSize + 6, drawSize, drawSize);
-  } else {
-    // Ultra-brief fallback silhouette while sprite loads (<50ms)
-    ctx.fillStyle = fighter.shirt;
-    ctx.strokeStyle = '#141414';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(-24, -108, 48, 98, 18);
-    ctx.fill();
-    ctx.stroke();
+    ctx.drawImage(img, -drawSize / 2, -drawSize + 8, drawSize, drawSize);
   }
 
-  // Orbiting dizzy stars when K.O.'d
+  // Glowing golden anime dizzy stars on K.O.
   if (dizzy) {
     for (let i = 0; i < 3; i++) {
       const a = tick * 0.14 + (i * Math.PI * 2) / 3;
       ctx.fillStyle = '#fde047';
-      ctx.strokeStyle = '#141414';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(Math.cos(a) * 28, -138 + Math.sin(a) * 8, 5, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * 34, -182 + Math.sin(a) * 9, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }

@@ -4,7 +4,6 @@ import { DiscoveryDexModal } from './components/DiscoveryDexModal';
 import { LobbyView, type StartDuelOptions } from './components/LobbyView';
 import { LockerModal } from './components/LockerModal';
 import { StoreModal } from './components/StoreModal';
-import { TopHud } from './components/TopHud';
 import { audioEngine } from './engine/audioEngine';
 import { preloadAllSprites } from './engine/spriteLoader';
 import { loadProfile, saveProfile, type PlayerProfile } from './services/storage';
@@ -35,31 +34,16 @@ export const App: React.FC = () => {
   };
 
   return (
-    <main className="min-h-screen py-3 px-3">
-      <div className="max-w-md mx-auto space-y-3">
-        <TopHud
-          profile={profile}
-          soundOn={soundOn}
-          onToggleSound={handleToggleSound}
-          onOpenLocker={() => {
-            audioEngine.pop();
-            setActiveModal('locker');
-          }}
-          onOpenDex={() => {
-            audioEngine.pop();
-            setActiveModal('dex');
-          }}
-          onOpenStore={() => {
-            audioEngine.pop();
-            setActiveModal('store');
-          }}
-        />
-
+    <div className="h-[100dvh] w-full bg-[#050811] flex justify-center overflow-hidden">
+      {/* Full-bleed mobile viewport shell (edge-to-edge on phone, crisp 9:16 max-w-md on desktop) */}
+      <div className="relative w-full max-w-[460px] h-full overflow-hidden shadow-2xl bg-[#070b14]">
         {duelOptions ? (
           <ArenaView
             key={`${duelOptions.mode}-${duelOptions.seed ?? 'quick'}`}
             options={duelOptions}
             profile={profile}
+            soundOn={soundOn}
+            onToggleSound={handleToggleSound}
             onUpdateProfile={handleUpdateProfile}
             onExit={() => {
               audioEngine.pop();
@@ -73,6 +57,21 @@ export const App: React.FC = () => {
         ) : (
           <LobbyView
             profile={profile}
+            soundOn={soundOn}
+            onToggleSound={handleToggleSound}
+            onUpdateProfile={handleUpdateProfile}
+            onOpenLocker={() => {
+              audioEngine.pop();
+              setActiveModal('locker');
+            }}
+            onOpenDex={() => {
+              audioEngine.pop();
+              setActiveModal('dex');
+            }}
+            onOpenStore={() => {
+              audioEngine.pop();
+              setActiveModal('store');
+            }}
             onStartDuel={(opts) => {
               audioEngine.pop();
               setDuelOptions(opts);
@@ -100,7 +99,7 @@ export const App: React.FC = () => {
           />
         )}
       </div>
-    </main>
+    </div>
   );
 };
 
