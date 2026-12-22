@@ -45,38 +45,7 @@ jobs:
           npx cap add android
           npx cap sync android
           python3 -m pip install --quiet pillow
-          python3 - << 'PY'
-          import os, re
-          from PIL import Image
-
-          # 1. Bump versionCode & versionName so Android treats every build as an in-place update
-          build_num = int(os.environ.get("BUILD_NUM", "1"))
-          gradle_path = "android/app/build.gradle"
-          with open(gradle_path, "r", encoding="utf-8") as f:
-            txt = f.read()
-          txt = re.sub(r"versionCode\s+\d+", f"versionCode {build_num}", txt)
-          txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "0.1.{build_num}"', txt)
-          with open(gradle_path, "w", encoding="utf-8") as f:
-            f.write(txt)
-          print(f"Patched Android versionCode={build_num}, versionName=0.1.{build_num}")
-
-          # 2. Apply custom Concept H launcher icon across all Android densities
-          src = Image.open("public/assets/icon-512.png").convert("RGBA")
-          densities = {
-            "mipmap-mdpi": 48,
-            "mipmap-hdpi": 72,
-            "mipmap-xhdpi": 96,
-            "mipmap-xxhdpi": 144,
-            "mipmap-xxxhdpi": 192,
-          }
-          for folder, px in densities.items():
-            d = os.path.join("android/app/src/main/res", folder)
-            if os.path.isdir(d):
-              resized = src.resize((px, px), Image.Resampling.LANCZOS)
-              resized.save(os.path.join(d, "ic_launcher.png"))
-              resized.save(os.path.join(d, "ic_launcher_round.png"))
-              resized.save(os.path.join(d, "ic_launcher_foreground.png"))
-          PY
+          python3 scripts/patch-android-native.py
           cd android
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "../brain-slap-v0.1.${BUILD_NUM}.apk"

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FIGHTERS, getFighterById, getUltimateById } from '../data/fighters';
+import { getFighterById, getUltimateById } from '../data/fighters';
 import { audioEngine } from '../engine/audioEngine';
 import { generateFriendCode, getTodayDateSeed } from '../engine/answerValidator';
-import { getSpriteUrl, STAGE_BG_URL } from '../engine/spriteLoader';
+import { STAGE_BG_URL } from '../engine/spriteLoader';
 import {
   isSupabaseConfigured,
   joinLiveRoom,
@@ -10,6 +10,7 @@ import {
   type RoomPeer
 } from '../services/multiplayer';
 import type { PlayerProfile } from '../services/storage';
+import { LobbyHero3D } from './LobbyHero3D';
 
 export type DuelMode = 'quick' | 'daily' | 'friend' | 'live' | 'demo';
 
@@ -24,6 +25,7 @@ export interface StartDuelOptions {
 interface LobbyViewProps {
   profile: PlayerProfile;
   soundOn: boolean;
+  backInterceptorRef: React.MutableRefObject<(() => boolean) | null>;
   onToggleSound: () => void;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   onOpenLocker: () => void;
@@ -35,6 +37,7 @@ interface LobbyViewProps {
 export const LobbyView: React.FC<LobbyViewProps> = ({
   profile,
   soundOn,
+  backInterceptorRef,
   onToggleSound,
   onOpenLocker,
   onOpenDex,
@@ -43,7 +46,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 }) => {
   const fighter = getFighterById(profile.fighterId);
   const ult = getUltimateById(profile.ultId);
-  const [heroPose, setHeroPose] = useState<'idle' | 'windup' | 'slap'>('idle');
+  const [slapPulse, setSlapPulse] = useState(0);
   const [heroQuip, setHeroQuip] = useState('');
 
   const [showRoomModal, setShowRoomModal] = useState(false);
@@ -62,6 +65,21 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const dailyDone = profile.lastDailyDate === todaySeed;
   const supabaseReady = isSupabaseConfigured();
 
+  // Intercept Android Back button when Room modal is open
+  useEffect(() => {
+    backInterceptorRef.current = () => {
+      if (showRoomModal) {
+        audioEngine.pop();
+        setShowRoomModal(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      backInterceptorRef.current = null;
+    };
+  }, [backInterceptorRef, showRoomModal]);
+
   useEffect(() => {
     return () => {
       if (!handedOffRef.current && handleRef.current) {
@@ -72,24 +90,16 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const handleHeroTap = () => {
     audioEngine.whoosh();
-    setHeroPose('windup');
+    setSlapPulse((n) => n + 1);
     const quips = [
       'Bring your rarest words!',
       'Ready for a Mythic K.O.!',
-      'Common answers? Easy win.',
-      'Step into the ring!'
+      'Chalk up — step to the table!',
+      'Common answers? Easy win.'
     ];
     setHeroQuip(quips[Math.floor(Math.random() * quips.length)]);
-    window.setTimeout(() => {
-      audioEngine.smack();
-      setHeroPose('slap');
-    }, 260);
-    window.setTimeout(() => {
-      setHeroPose('idle');
-    }, 820);
-    window.setTimeout(() => {
-      setHeroQuip('');
-    }, 1800);
+    window.setTimeout(() => audioEngine.smack(), 320);
+    window.setTimeout(() => setHeroQuip(''), 1800);
   };
 
   const handleConnectLiveRoom = (isHost: boolean) => {
@@ -159,33 +169,27 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   return (
     <div className="relative h-full w-full flex flex-col justify-between overflow-hidden select-none">
-      {/* FULL-BLEED HD PAINTED ANIME TOURNAMENT ROOFTOP BACKGROUND */}
+      {/* FULL-BLEED HD ANIME STADIUM BACKDROP */}
       <img
         src={STAGE_BG_URL}
         alt="Tournament Arena"
         className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
       />
-      {/* Top & bottom cinematic readability gradients */}
-      <div className="absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-slate-950/85 via-slate-950/35 to-transparent pointer-events-none" />
-      <div className="absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-slate-950/95 via-slate-950/60 to-transparent pointer-events-none" />
+      <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-slate-950/90 via-slate-950/45 to-transparent pointer-events-none" />
+      <div className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-slate-950/95 via-slate-950/70 to-transparent pointer-events-none" />
 
-      {/* TOP FLOATING ANIME HUD BAR */}
-      <header className="relative z-10 px-3.5 safe-top flex items-center justify-between gap-2">
-        {/* Player Fighter Pill */}
+      {/* TOP BROADCAST HUD BAR */}
+      <header className="relative z-20 px-3.5 pt-3 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onOpenLocker}
-          className="glass-hud rounded-2xl p-1.5 pr-3.5 flex items-center gap-2.5 cursor-pointer hover:border-amber-400/60 transition"
+          className="glass-hud rounded-2xl px-3 py-1.5 flex items-center gap-2.5 cursor-pointer hover:border-amber-400/60 transition"
         >
           <div
-            className="w-11 h-11 rounded-xl border-2 border-amber-400 overflow-hidden shrink-0"
+            className="w-9 h-9 rounded-xl border-2 border-amber-400 flex items-center justify-center font-black text-sm text-white shrink-0 shadow-inner"
             style={{ background: `linear-gradient(135deg, ${fighter.badgeBg}, #0f172a)` }}
           >
-            <img
-              src={getSpriteUrl(fighter.id, 'idle')}
-              alt={fighter.name}
-              className="w-full h-full object-contain scale-125 translate-y-1"
-            />
+            {fighter.name.slice(0, 2)}
           </div>
           <div className="text-left leading-tight">
             <div className="flex items-center gap-1.5">
@@ -202,7 +206,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
         </button>
 
-        {/* Currency & Sound */}
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -223,98 +226,81 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
       </header>
 
-      {/* TITLE EMBLEM + FLOATING SIDE NAVIGATION RAIL */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-between px-3.5 py-2">
-        {/* Sleek Game Title Logo */}
-        <div className="text-center mt-1">
-          <div className="inline-block skew-plate px-4 py-1 rounded-md bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 border border-white/70 shadow-lg">
-            <span className="unskew block text-[11px] font-black tracking-[0.2em] text-slate-950 uppercase">
-              Rare-Answer Slap Championship
+      {/* CENTER STAGE: TITLE + LIVE 3D ANIME VRM FIGHTER + SIDE ACTION RAIL */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-between px-3.5 py-1">
+        {/* Championship Title Banner */}
+        <div className="text-center mt-0.5 pointer-events-none">
+          <div className="inline-block skew-plate px-3.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-500 border border-white/70 shadow-lg">
+            <span className="unskew block text-[10px] font-black tracking-[0.2em] text-slate-950 uppercase">
+              3D Slap Championship
             </span>
           </div>
-          <h1 className="anime-title text-4xl sm:text-5xl text-white mt-1 leading-none">
+          <h1 className="anime-title text-4xl text-white mt-1 leading-none">
             BRAIN <span className="text-amber-400">SLAP!</span>
           </h1>
         </div>
 
-        {/* Right Floating Anime Hub Rail (Fighters / Dex / VIP / Ult Demo) */}
-        <div className="absolute right-3 top-24 flex flex-col gap-2 z-20">
+        {/* Right Floating Action Rail */}
+        <div className="absolute right-3 top-20 flex flex-col gap-2 z-30">
           <button
             type="button"
             onClick={onOpenLocker}
-            className="glass-hud w-14 py-2 rounded-xl flex flex-col items-center gap-0.5 text-white hover:border-amber-400 cursor-pointer transition"
+            className="glass-hud w-13 py-2 rounded-xl flex flex-col items-center gap-0.5 text-white hover:border-amber-400 cursor-pointer transition"
           >
-            <span className="text-lg leading-none">🥋</span>
-            <span className="text-[10px] font-black uppercase tracking-wider">Roster</span>
+            <span className="text-base leading-none">🥋</span>
+            <span className="text-[9px] font-black uppercase tracking-wider">3D Roster</span>
           </button>
           <button
             type="button"
             onClick={onOpenDex}
-            className="glass-hud w-14 py-2 rounded-xl flex flex-col items-center gap-0.5 text-white hover:border-cyan-400 cursor-pointer transition"
+            className="glass-hud w-13 py-2 rounded-xl flex flex-col items-center gap-0.5 text-white hover:border-cyan-400 cursor-pointer transition"
           >
-            <span className="text-lg leading-none">📖</span>
-            <span className="text-[10px] font-black uppercase tracking-wider">
+            <span className="text-base leading-none">📖</span>
+            <span className="text-[9px] font-black uppercase tracking-wider">
               Dex {profile.discoveredWords.length}
             </span>
           </button>
           <button
             type="button"
             onClick={onOpenStore}
-            className="glass-hud w-14 py-2 rounded-xl flex flex-col items-center gap-0.5 text-amber-300 hover:border-amber-400 cursor-pointer transition"
+            className="glass-hud w-13 py-2 rounded-xl flex flex-col items-center gap-0.5 text-amber-300 hover:border-amber-400 cursor-pointer transition"
           >
-            <span className="text-lg leading-none">{profile.adFree ? '⭐' : '🚫'}</span>
-            <span className="text-[10px] font-black uppercase tracking-wider">
+            <span className="text-base leading-none">{profile.adFree ? '⭐' : '🚫'}</span>
+            <span className="text-[9px] font-black uppercase tracking-wider">
               {profile.adFree ? 'VIP' : 'No Ads'}
             </span>
           </button>
           <button
             type="button"
             onClick={() => onStartDuel({ mode: 'demo' })}
-            className="glass-hud w-14 py-2 rounded-xl flex flex-col items-center gap-0.5 text-rose-300 hover:border-rose-400 cursor-pointer transition"
+            className="glass-hud w-13 py-2 rounded-xl flex flex-col items-center gap-0.5 text-rose-300 hover:border-rose-400 cursor-pointer transition"
           >
-            <span className="text-lg leading-none">⚡</span>
-            <span className="text-[10px] font-black uppercase tracking-wider">Ult FX</span>
+            <span className="text-base leading-none">⚡</span>
+            <span className="text-[9px] font-black uppercase tracking-wider">Ult Demo</span>
           </button>
         </div>
 
-        {/* HERO HD ANIME FIGHTER STANDING IN THE SUNLIT RING */}
-        <div className="relative flex flex-col items-center justify-end flex-1 w-full pb-2">
+        {/* Live 60fps 3D Cel-Shaded Anime Hero */}
+        <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-end">
           {heroQuip && (
-            <div className="slam-in mb-1 px-3.5 py-1.5 rounded-xl bg-slate-950/90 border border-amber-400 text-xs font-extrabold text-white shadow-lg">
+            <div className="absolute top-2 z-30 slam-in px-3.5 py-1.5 rounded-xl bg-slate-950/90 border border-amber-400 text-xs font-extrabold text-white shadow-lg pointer-events-none">
               &ldquo;{heroQuip}&rdquo;
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleHeroTap}
-            className="relative group cursor-pointer focus:outline-none"
-            title="Tap fighter to flex!"
-          >
-            {/* Subtle glowing floor aura under hero */}
-            <div
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 w-48 h-10 rounded-full blur-md opacity-70"
-              style={{ backgroundColor: fighter.accent }}
-            />
-            <img
-              src={getSpriteUrl(fighter.id, heroPose)}
-              alt={fighter.name}
-              className={`relative w-64 h-64 sm:w-72 sm:h-72 object-contain drop-shadow-[0_14px_24px_rgba(0,0,0,0.65)] transition-transform duration-150 ${
-                heroPose === 'idle' ? 'hero-breathe' : 'scale-110'
-              }`}
-            />
-          </button>
+          <div className="w-full flex-1 min-h-0">
+            <LobbyHero3D fighter={fighter} slapPulse={slapPulse} onTap={handleHeroTap} />
+          </div>
 
-          {/* Equipped Ultimate Pill */}
-          <div className="glass-hud rounded-full px-3.5 py-1 text-[11px] font-bold text-slate-200 flex items-center gap-1.5">
+          <div className="glass-hud rounded-full px-3.5 py-1 mb-1 text-[10px] font-bold text-slate-200 flex items-center gap-1.5 pointer-events-none">
             <span className="text-amber-400">⚡ MYTHIC ULT:</span>
             <span className="text-white font-black uppercase">{ult.name}</span>
           </div>
         </div>
       </div>
 
-      {/* BOTTOM FLOATING ARCADE PLAY DOCK */}
-      <footer className="relative z-10 px-4 safe-bottom space-y-2.5">
+      {/* BOTTOM PLAY DOCK */}
+      <footer className="relative z-20 px-4 pb-4 space-y-2">
         <button
           type="button"
           onClick={() => onStartDuel({ mode: 'quick' })}
@@ -322,7 +308,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         >
           <span className="text-xl">⚡</span>
           <span className="text-lg font-black italic tracking-wide uppercase">
-            PLAY SLAP DUEL
+            STEP TO THE SLAP TABLE
           </span>
         </button>
 
@@ -330,7 +316,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           <button
             type="button"
             onClick={() => onStartDuel({ mode: 'daily', seed: todaySeed })}
-            className="anime-btn-dark py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wide"
+            className="anime-btn-dark py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wide"
           >
             <span>🔥</span>
             <span>Daily {dailyDone ? '✓' : 'Gauntlet'}</span>
@@ -341,7 +327,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               audioEngine.pop();
               setShowRoomModal(true);
             }}
-            className="anime-btn-cyan py-3 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wide"
+            className="anime-btn-cyan py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wide"
           >
             <span>🌐</span>
             <span>2-Phone Duel</span>
@@ -352,7 +338,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       {/* 2-PHONE LIVE ROOM / FRIEND CODE MODAL */}
       {showRoomModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="glass-hud rounded-2xl max-w-sm w-full p-5 space-y-4 slam-in">
+          <div className="glass-hud rounded-2xl max-w-sm w-full p-5 space-y-4 slam-in max-h-[90%] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="anime-title text-xl text-white">🌐 2-Phone Duel</h2>
               <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
@@ -378,17 +364,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       key={peer.playerId}
                       className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-white/10 font-bold"
                     >
-                      <div className="flex items-center gap-2">
-                        <img
-                          src={getSpriteUrl(peer.fighterId, 'idle')}
-                          alt={peer.name}
-                          className="w-8 h-8 object-contain"
-                        />
-                        <span>
-                          {peer.name}
-                          {peer.playerId === localPeerRef.current?.playerId ? ' (YOU)' : ''}
-                        </span>
-                      </div>
+                      <span>
+                        {peer.name}
+                        {peer.playerId === localPeerRef.current?.playerId ? ' (YOU)' : ''}
+                      </span>
                       <span className="text-[10px] font-black text-amber-300 uppercase">
                         {peer.isHost ? 'HOST' : 'GUEST'}
                       </span>
