@@ -1,3 +1,4 @@
+import { pickVoicePack, type VoicePackId } from '../data/avatar';
 import type { FighterSkin, UltimateId } from '../data/fighters';
 import { audioEngine } from './audioEngine';
 
@@ -19,6 +20,13 @@ export type VoiceClipKey =
   | 'react_dizzy'
   | 'react_stagger'
   | 'react_ko';
+
+export type VoiceTarget = VoicePackId | FighterSkin;
+
+function resolveVoiceId(target: VoiceTarget): VoicePackId {
+  if (typeof target === 'string') return target;
+  return (target.id as VoicePackId) ?? 'ryo';
+}
 
 export const REACTION_DISPLAY_LINES: Record<string, Record<ReactionType, string>> = {
   ryo: {
@@ -56,7 +64,7 @@ export const REACTION_DISPLAY_LINES: Record<string, Record<ReactionType, string>
   kira_nova: {
     brush: 'Darling, barely ruffled my hair!',
     taunt: 'Give the crowd a real show!',
-    stung: 'Ouch! Watch the makeup!',
+    stung: 'Ouch! Watch the face!',
     dizzy: 'Whoa! Cue the spinning lights!',
     stagger: 'Oh my stars—what a plot twist!',
     ko: 'Exit stage left... what a finale!',
@@ -73,7 +81,7 @@ export const REACTION_DISPLAY_LINES: Record<string, Record<ReactionType, string>
 
 /**
  * Android-native Voiceover Engine backed by 84 personalized neural MP3 clips
- * (6 distinct voice actors with bespoke character scripts in public/assets/voices/<fighterId>/*.mp3).
+ * across 6 distinct Voice Packs (public/assets/voices/<voiceId>/*.mp3).
  */
 class VoiceEngine {
   private ctx: AudioContext | null = null;
@@ -104,8 +112,8 @@ class VoiceEngine {
     return this.ctx;
   }
 
-  private loadClip(fighterId: string, key: VoiceClipKey): Promise<AudioBuffer | null> {
-    const url = `/assets/voices/${fighterId}/${key}.mp3`;
+  private loadClip(voiceId: string, key: VoiceClipKey): Promise<AudioBuffer | null> {
+    const url = `/assets/voices/${voiceId}/${key}.mp3`;
     const existing = this.bufferCache.get(url);
     if (existing) return existing;
 
@@ -123,7 +131,8 @@ class VoiceEngine {
     return p;
   }
 
-  public preloadFighter(fighter: FighterSkin): void {
+  public preloadFighter(target: VoiceTarget): void {
+    const voiceId = resolveVoiceId(target);
     const keys: VoiceClipKey[] = [
       'intro',
       'prep',
@@ -137,7 +146,7 @@ class VoiceEngine {
       'react_ko',
     ];
     for (const k of keys) {
-      void this.loadClip(fighter.id, k);
+      void this.loadClip(voiceId, k);
     }
   }
 
@@ -154,15 +163,16 @@ class VoiceEngine {
   }
 
   public playClip(
-    fighter: FighterSkin,
+    target: VoiceTarget,
     key: VoiceClipKey,
     opts?: { interrupt?: boolean; volume?: number }
   ): void {
     if (!audioEngine.enabled) return;
     const ctx = this.ensureAudio();
     if (!ctx) return;
+    const voiceId = resolveVoiceId(target);
 
-    void this.loadClip(fighter.id, key).then((buf) => {
+    void this.loadClip(voiceId, key).then((buf) => {
       if (!buf || !audioEngine.enabled) return;
       const c = this.ensureAudio();
       if (!c) return;
@@ -185,13 +195,13 @@ class VoiceEngine {
     });
   }
 
-  /** Instant vocal accent grunt for multi-hit flurries */
-  public playGrunt(kind: GruntKind, fighter: FighterSkin): void {
+  public playGrunt(kind: GruntKind, target: VoiceTarget): void {
     const ctx = this.ensureAudio();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const isFem = fighter.voiceGender === 'female';
-    const baseF0 = (isFem ? 240 : 130) * (0.7 + fighter.voicePitch * 0.3);
+    const vp = pickVoicePack(resolveVoiceId(target));
+    const isFem = vp.gender === 'female';
+    const baseF0 = (isFem ? 240 : 130) * (0.7 + vp.pitch * 0.3);
 
     const configs: Record<GruntKind, { dur: number; f0Start: number; f0End: number; f1: number; vol: number }> = {
       kiai:  { dur: 0.14, f0Start: baseF0 * 1.32, f0End: baseF0 * 0.92, f1: 760, vol: 0.14 },
@@ -222,29 +232,29 @@ class VoiceEngine {
     osc.stop(now + cfg.dur + 0.02);
   }
 
-  public speakIntro(fighter: FighterSkin): void {
-    this.playClip(fighter, 'intro', { interrupt: true, volume: 1.22 });
+  public speakIntro(target: VoiceTarget): void {
+    this.playClip(target, 'intro', { interrupt: true, volume: 1.22 });
   }
 
-  public speakPrep(fighter: FighterSkin): void {
-    this.playClip(fighter, 'prep', { interrupt: true, volume: 1.18 });
+  public speakPrep(target: VoiceTarget): void {
+    this.playClip(target, 'prep', { interrupt: true, volume: 1.18 });
   }
 
-  public speakSlap(fighter: FighterSkin, isHeavy: boolean): void {
-    this.playClip(fighter, isHeavy ? 'slap_heavy' : 'slap_light', { interrupt: true, volume: 1.25 });
+  public speakSlap(target: VoiceTarget, isHeavy: boolean): void {
+    this.playClip(target, isHeavy ? 'slap_heavy' : 'slap_light', { interrupt: true, volume: 1.25 });
   }
 
-  public speakUltimate(fighter: FighterSkin, ultId: UltimateId): void {
+  public speakUltimate(target: VoiceTarget, ultId: UltimateId): void {
     const map: Record<UltimateId, VoiceClipKey> = {
       giga: 'ult_giga',
       flurry: 'ult_flurry',
       eraser: 'ult_eraser',
       meteor: 'ult_meteor',
     };
-    this.playClip(fighter, map[ultId], { interrupt: true, volume: 1.3 });
+    this.playClip(target, map[ultId], { interrupt: true, volume: 1.3 });
   }
 
-  public speakReaction(fighter: FighterSkin, reaction: ReactionType): string {
+  public speakReaction(target: VoiceTarget, reaction: ReactionType): string {
     const map: Record<ReactionType, VoiceClipKey> = {
       brush: 'react_brush',
       taunt: 'react_taunt',
@@ -253,12 +263,13 @@ class VoiceEngine {
       stagger: 'react_stagger',
       ko: 'react_ko',
     };
-    this.playClip(fighter, map[reaction], { interrupt: true, volume: 1.25 });
-    const lines = REACTION_DISPLAY_LINES[fighter.id] ?? REACTION_DISPLAY_LINES.ryo;
+    this.playClip(target, map[reaction], { interrupt: true, volume: 1.25 });
+    const voiceId = resolveVoiceId(target);
+    const lines = REACTION_DISPLAY_LINES[voiceId] ?? REACTION_DISPLAY_LINES.ryo;
     return lines[reaction];
   }
 
-  public speakEmote(fighter: FighterSkin, kind: 'chalk' | 'taunt' | 'combo' | 'victory' | 'stretch'): void {
+  public speakEmote(target: VoiceTarget, kind: 'chalk' | 'taunt' | 'combo' | 'victory' | 'stretch'): void {
     const map: Record<typeof kind, VoiceClipKey> = {
       chalk: 'prep',
       taunt: 'intro',
@@ -266,7 +277,7 @@ class VoiceEngine {
       victory: 'react_brush',
       stretch: 'react_taunt',
     };
-    this.playClip(fighter, map[kind], { interrupt: true, volume: 1.2 });
+    this.playClip(target, map[kind], { interrupt: true, volume: 1.2 });
   }
 }
 

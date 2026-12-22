@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../engine/audioEngine';
-import { BoltIcon, RosterIcon, SlapHandIcon } from './GameIcons';
+import { RosterIcon, SlapHandIcon } from './GameIcons';
 
 interface BootIntroOverlayProps {
   showOnboardingAfter: boolean;
@@ -10,27 +10,19 @@ interface BootIntroOverlayProps {
 
 const SLIDES = [
   {
-    eyebrow: 'HOW TO PLAY · 1 / 3',
+    eyebrow: 'HOW TO PLAY · 1 / 2',
     title: 'OUT-WEIRD YOUR RIVAL',
-    body: 'Both fighters get the same everyday prompt—like "Name a Volcano" or "Name a Car Brand." Common answers barely tap. Rare answers deal massive damage!',
+    body: 'Both fighters get the same everyday prompt. Common answers barely tap—rare answers unleash massive open-palm slaps!',
     badge: 'RARER WORD = HEAVIER SLAP',
     accent: '#ffc400',
     icon: 'slap' as const,
   },
   {
-    eyebrow: 'HOW TO PLAY · 2 / 3',
-    title: 'DROP THE PODIUM. SLAP!',
-    body: 'Beat your rival\'s rarity score in 10 seconds. The center podium drops into the floor, your fighter walks right up, and lands an open-palm slap.',
-    badge: '5 SLAP STYLES · 6 REACTIONS',
+    eyebrow: 'HOW TO PLAY · 2 / 2',
+    title: 'BUILD YOUR OWN BRAWLER',
+    body: 'Sculpt your fighter’s body, face, hair, and outfit next—then win matches to unlock new slap moves, taunts, voices, and K.O. finishers!',
+    badge: 'CUSTOM BODY · VOICES · MOVES',
     accent: '#00e5ff',
-    icon: 'bolt' as const,
-  },
-  {
-    eyebrow: 'HOW TO PLAY · 3 / 3',
-    title: 'UNLEASH K.O. FINISHERS',
-    body: 'Drop rival HP to zero to trigger a cinematic Special K.O. Finisher! Unlock all 6 voiced fighters, each with their own personality sheet and voice.',
-    badge: '6 VOICED FIGHTERS · 4 FINISHERS',
-    accent: '#ff2a55',
     icon: 'roster' as const,
   },
 ];
@@ -174,7 +166,6 @@ export const BootIntroOverlay: React.FC<BootIntroOverlayProps> = ({
           }}
         >
           {slide.icon === 'slap' && <SlapHandIcon className="w-10 h-10" />}
-          {slide.icon === 'bolt' && <BoltIcon className="w-10 h-10" />}
           {slide.icon === 'roster' && <RosterIcon className="w-10 h-10" />}
         </div>
 

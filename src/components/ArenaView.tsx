@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  generateRival,
+  pickSlapMove,
+  pickVoicePack,
+  type GeneratedRival,
+  type VoicePackId,
+} from '../data/avatar';
 import { CATEGORIES, type TriviaCategory } from '../data/categories';
-import { FIGHTERS, getFighterById, getUltimateById, type FighterSkin } from '../data/fighters';
+import { getUltimateById } from '../data/fighters';
 import type { TwistModifier } from '../data/modifiers';
 import {
   computeSlapDamage,
@@ -34,7 +41,7 @@ import {
   TrophyIcon,
 } from './GameIcons';
 import type { StartDuelOptions } from './LobbyView';
-import { SlapArena3D, type SlapSequenceEvent } from './SlapArena3D';
+import { SlapArena3D, type ArenaFighterInfo, type SlapSequenceEvent } from './SlapArena3D';
 
 interface ArenaViewProps {
   options: StartDuelOptions;
@@ -73,26 +80,23 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   );
 
   const [catQueue] = useState<TriviaCategory[]>(() => seededShuffle(CATEGORIES, rngRef.current));
-  const [rivalMeta] = useState<{ name: string; fighter: FighterSkin }>(() => {
+  const [rivalMeta] = useState<GeneratedRival>(() => {
+    const base = generateRival(rngRef.current, profile.avatar.name);
     if (options.opponentPeer) {
       return {
+        ...base,
         name: options.opponentPeer.name,
-        fighter: getFighterById(options.opponentPeer.fighterId)
+        voiceId: (options.opponentPeer.fighterId as VoicePackId) || base.voiceId,
+        ultId: getUltimateById(options.opponentPeer.ultId as never).id,
       };
     }
-    const r = rngRef.current;
-    const playerF = getFighterById(profile.fighterId);
-    const distinctModel = FIGHTERS.filter((f) => f.vrmUrl !== playerF.vrmUrl);
-    const pool = distinctModel.length > 0 ? distinctModel : FIGHTERS.filter((f) => f.id !== profile.fighterId);
-    const chosen = pool[Math.floor(r() * pool.length)] ?? FIGHTERS[2];
-    return { name: chosen.name, fighter: chosen };
+    return base;
   });
 
   const [round, setRound] = useState(1);
   const [catOffset, setCatOffset] = useState(0);
-  // Start cleanly on 'loading' (VS Splash Curtain) -> 'intro' (3D Fighter Intros) -> 'typing'!
   const [phase, setPhase] = useState<'loading' | 'intro' | 'typing' | 'waiting' | 'anim' | 'recap' | 'ko'>('loading');
-  const [loadPct, setLoadPct] = useState(18);
+  const [loadPct, setLoadPct] = useState(22);
   const [timeLeft, setTimeLeft] = useState(ROUND_SECONDS);
   const [answerText, setAnswerText] = useState('');
   const [p1Hp, setP1Hp] = useState(MAX_HP);
@@ -123,7 +127,25 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const profileRef = useRef(profile);
   profileRef.current = profile;
 
-  const playerFighter = getFighterById(profile.fighterId);
+  const p1Info: ArenaFighterInfo = {
+    name: profile.avatar.name || 'STRIKER',
+    title: `${pickSlapMove(profile.slapMoveId).name} · ${pickVoicePack(profile.voiceId).name}`,
+    avatar: profile.avatar,
+    voiceId: profile.voiceId,
+    accent: '#00e5ff',
+    slapMoveId: profile.slapMoveId,
+    tauntId: profile.tauntId,
+  };
+  const p2Info: ArenaFighterInfo = {
+    name: rivalMeta.name,
+    title: rivalMeta.title,
+    avatar: rivalMeta.avatar,
+    voiceId: rivalMeta.voiceId,
+    accent: rivalMeta.accent,
+    slapMoveId: rivalMeta.slapMoveId,
+    tauntId: rivalMeta.tauntId,
+  };
+
   const currentCat = catQueue[(round - 1 + catOffset) % catQueue.length];
   const currentModifier: TwistModifier | null = null;
 
@@ -316,8 +338,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         isKO,
         ultId: p1Wins
           ? profileRef.current.ultId
-          : getUltimateById((options.opponentPeer?.ultId as never) ?? 'giga').id,
+          : rivalMeta.ultId,
         ultName: p1Wins ? getUltimateById(profileRef.current.ultId).name : undefined,
+        slapMoveId: p1Wins ? profileRef.current.slapMoveId : rivalMeta.slapMoveId,
+        tauntId: p1Wins ? profileRef.current.tauntId : rivalMeta.tauntId,
         onImpact: () => {
           if (tier === 'MYTHIC' || isKO) {
             audioEngine.ultImpact();
@@ -568,11 +592,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   return (
     <div className="relative h-full w-full flex flex-col justify-between overflow-hidden select-none">
-      {/* FULL-BLEED 60FPS 3D VRM SLAP COMPETITION ARENA */}
+      {/* FULL-BLEED 60FPS 3D VINYL TOY BRAWLER STADIUM RING */}
       <SlapArena3D
-        p1Fighter={playerFighter}
-        p2Fighter={rivalMeta.fighter}
-        p2Name={rivalMeta.name}
+        p1={p1Info}
+        p2={p2Info}
         p1Hp={p1Hp}
         p2Hp={p2Hp}
         maxHp={MAX_HP}
@@ -615,7 +638,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div className="space-y-1 min-w-0">
                 <div className="flex justify-between gap-1.5 text-[10px] font-bold tracking-wider text-white leading-none">
-                  <span className="truncate">{playerFighter.name}</span>
+                  <span className="truncate">{p1Info.name}</span>
                   <span className="tabular-nums text-cyan-300 shrink-0">{p1Hp}</span>
                 </div>
                 <div className="h-3 skew-plate bg-slate-950 border border-white/30 overflow-hidden relative">
@@ -637,7 +660,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <div className="space-y-1 min-w-0">
                 <div className="flex justify-between gap-1.5 text-[10px] font-bold tracking-wider text-white leading-none">
                   <span className="tabular-nums text-rose-400 shrink-0">{p2Hp}</span>
-                  <span className="truncate">{rivalMeta.name}</span>
+                  <span className="truncate">{p2Info.name}</span>
                 </div>
                 <div className="h-3 skew-plate bg-slate-950 border border-white/30 overflow-hidden relative">
                   <div
@@ -684,8 +707,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         </div>
       )}
 
-      {/* BOTTOM KEYBOARD-SAFE COMMAND DOCK */}
-      <footer className={`relative z-20 px-2.5 ${isCompact ? 'pb-2' : 'pb-3.5'} space-y-1.5`}>
+      {/* BOTTOM KEYBOARD-SAFE COMMAND DOCK (Generous Room for Huge Readable Question!) */}
+      <footer className={`relative z-20 px-2.5 ${isCompact ? 'pb-2' : 'pb-4'} space-y-1.5`}>
         {phase === 'anim' && activeSlap && (
           <div className="flex justify-center pb-1">
             <div className="broadcast-plate-gold chamfer-sm px-4 py-1.5 text-xs font-bold tracking-wider uppercase text-amber-200 slam-in">
@@ -698,7 +721,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
         {phase === 'waiting' && (
           <div className="broadcast-plate chamfer-sm p-3 text-center text-xs font-bold tracking-wider uppercase text-amber-300 slam-in">
-            ANSWER LOCKED — WAITING FOR {rivalMeta.name}...
+            ANSWER LOCKED — WAITING FOR {p2Info.name}...
           </div>
         )}
 
@@ -738,11 +761,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               />
             </div>
 
-            <div className="p-3 space-y-2.5">
-              {/* HUGE Unmissable Question Prompt + Broadcast Countdown Clock */}
+            <div className="p-3.5 space-y-3">
+              {/* HUGE ULTRA-READABLE QUESTION PROMPT + BROADCAST CLOCK */}
               <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-amber-300 uppercase">
+                  <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.22em] text-amber-300 uppercase">
                     <span>QUESTION</span>
                     {options.mode === 'daily' && <span className="text-cyan-300">// DAILY</span>}
                     {options.mode === 'live' && (
@@ -760,8 +783,8 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                     )}
                   </div>
                   <div
-                    className="font-display italic text-[24px] sm:text-[28px] text-white leading-[1.1] tracking-wide break-words mt-1"
-                    style={{ textShadow: '0 2px 0 #090d18' }}
+                    className="font-display italic text-[28px] sm:text-[34px] text-white leading-[1.06] tracking-wide break-words mt-1.5"
+                    style={{ textShadow: '0 3px 0 #090d18' }}
                   >
                     {currentCat.title}
                   </div>
@@ -769,7 +792,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
                 {/* BIG OBVIOUS BROADCAST CLOCK PLATE */}
                 <div
-                  className={`chamfer-sm px-2.5 py-2 min-w-[68px] border-2 flex items-center justify-center gap-1 shrink-0 transition-transform ${
+                  className={`chamfer-sm px-2.5 py-2.5 min-w-[72px] border-2 flex items-center justify-center gap-1 shrink-0 transition-transform ${
                     isDangerTime
                       ? 'bg-[#ff2a55] border-[#ffe53b] text-white scale-110 animate-pulse shadow-[0_0_20px_rgba(255,42,85,0.85)]'
                       : isWarnTime
@@ -796,7 +819,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   autoCorrect="off"
                   spellCheck={false}
                   placeholder="Type your answer..."
-                  className="flex-1 min-w-0 text-sm font-bold px-3.5 py-2.5 bg-slate-950 border-2 border-white/25 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#ffe53b]"
+                  className="flex-1 min-w-0 text-base font-bold px-3.5 py-2.5 bg-slate-950 border-2 border-white/25 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#ffe53b]"
                 />
                 <button
                   type="submit"
@@ -824,7 +847,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           </form>
         )}
 
-        {/* Round Recap Card */}
+        {/* Round Recap Card (Zero Examples!) */}
         {phase === 'recap' && lastExchange && (
           <div className="broadcast-plate chamfer-md p-3 space-y-2.5 slam-in">
             <div className="text-xs leading-relaxed text-slate-200 font-semibold">
@@ -833,7 +856,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 ? `${lastExchange.pRes.word} (${lastExchange.pRes.tier} • ${lastExchange.pRes.power} PWR)`
                 : lastExchange.pRes.reason}
               <br />
-              <strong className="text-rose-400 tracking-wider">{rivalMeta.name}:</strong>{' '}
+              <strong className="text-rose-400 tracking-wider">{p2Info.name}:</strong>{' '}
               {lastExchange.rRes.word} ({lastExchange.rRes.tier} • {lastExchange.rRes.power} PWR)
             </div>
             <button
@@ -848,11 +871,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       </footer>
 
       {/* =====================================================
-          HYPE ANIME VS LOADING SCREEN (While 3D VRM Models Load)
+          HYPE VS MATCHUP LOADING SCREEN
          ===================================================== */}
       {phase === 'loading' && (
         <div className="fixed inset-0 z-40 bg-[#060913] flex flex-col justify-between overflow-hidden p-5">
-          {/* Diagonal Anime Arena Split Background */}
           <div
             className="absolute inset-0 pointer-events-none opacity-45"
             style={{
@@ -861,73 +883,67 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             }}
           />
 
-          {/* Top Broadcast Header */}
           <div className="relative z-10 text-center pt-4">
             <div className="inline-block skew-plate px-4 py-1 bg-[#090d18] border-y-2 border-amber-400">
               <span className="unskew block text-[11px] font-bold tracking-[0.28em] text-amber-300 uppercase">
-                PRO SLAP LEAGUE // MATCHUP
+                SLAP RING // MATCHUP
               </span>
             </div>
           </div>
 
-          {/* Center Fighter VS Splash */}
           <div className="relative z-10 flex flex-col items-center gap-4 my-auto">
-            {/* P1 Card */}
+            {/* P1 Custom Fighter Card */}
             <div className="w-full broadcast-plate chamfer-md border-l-4 border-l-cyan-400 p-3.5 flex items-center gap-3.5 intro-banner-left">
-              <div className="w-16 h-16 chamfer-sm border-2 border-cyan-400 overflow-hidden shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.4)]">
-                <img
-                  src={playerFighter.portraitUrl}
-                  alt={playerFighter.name}
-                  className="w-full h-full object-cover"
-                />
+              <div
+                className="w-14 h-14 chamfer-sm border-2 border-cyan-400 flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.4)]"
+                style={{ background: `linear-gradient(135deg, ${p1Info.avatar.hairColor}66, ${p1Info.avatar.topColor})` }}
+              >
+                <SlapHandIcon className="w-7 h-7 text-white" />
               </div>
               <div className="min-w-0">
                 <div className="text-[10px] font-bold tracking-[0.22em] text-cyan-300 uppercase">
                   CHALLENGER // P1
                 </div>
-                <div className="logo-stroke text-2xl text-white leading-none mt-0.5">
-                  {playerFighter.name}
+                <div className="logo-stroke text-2xl text-white leading-none mt-0.5 truncate">
+                  {p1Info.name}
                 </div>
-                <div className="text-xs font-bold text-slate-300 mt-0.5">
-                  {playerFighter.title} — {playerFighter.tagline}
+                <div className="text-xs font-bold text-slate-300 mt-0.5 truncate">
+                  {p1Info.title}
                 </div>
               </div>
             </div>
 
-            {/* Bold Slanted VS Emblem */}
             <div className="slam-in skew-plate px-5 py-1.5 bg-gradient-to-b from-[#ffe53b] to-[#ff8800] border-2 border-[#090d18] shadow-[0_6px_26px_rgba(255,136,0,0.6)]">
               <span className="unskew block font-display italic text-3xl text-[#090d18] leading-none">
                 VS
               </span>
             </div>
 
-            {/* P2 Card */}
+            {/* P2 Rival Card */}
             <div className="w-full broadcast-plate chamfer-md border-r-4 border-r-[#ff2a55] p-3.5 flex items-center justify-end gap-3.5 text-right intro-banner-right">
               <div className="min-w-0">
                 <div className="text-[10px] font-bold tracking-[0.22em] text-rose-400 uppercase">
                   DEFENDING RIVAL // P2
                 </div>
-                <div className="logo-stroke text-2xl text-white leading-none mt-0.5">
-                  {rivalMeta.name}
+                <div className="logo-stroke text-2xl text-white leading-none mt-0.5 truncate">
+                  {p2Info.name}
                 </div>
-                <div className="text-xs font-bold text-slate-300 mt-0.5">
-                  {rivalMeta.fighter.title} — {rivalMeta.fighter.tagline}
+                <div className="text-xs font-bold text-slate-300 mt-0.5 truncate">
+                  {p2Info.title}
                 </div>
               </div>
-              <div className="w-16 h-16 chamfer-sm border-2 border-[#ff2a55] overflow-hidden shrink-0 shadow-[0_0_20px_rgba(255,42,85,0.4)]">
-                <img
-                  src={rivalMeta.fighter.portraitUrl}
-                  alt={rivalMeta.name}
-                  className="w-full h-full object-cover"
-                />
+              <div
+                className="w-14 h-14 chamfer-sm border-2 border-[#ff2a55] flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,42,85,0.4)]"
+                style={{ background: `linear-gradient(135deg, ${p2Info.avatar.hairColor}66, ${p2Info.avatar.topColor})` }}
+              >
+                <SlapHandIcon className="w-7 h-7 text-white" />
               </div>
             </div>
           </div>
 
-          {/* Bottom Loading Progress Bar */}
           <div className="relative z-10 pb-4 space-y-2">
             <div className="flex justify-between text-[11px] font-bold tracking-[0.2em] uppercase text-amber-300">
-              <span>CHALKING THE SLAP TABLE...</span>
+              <span>SETTING UP THE SLAP RING...</span>
               <span className="tabular-nums">{loadPct}%</span>
             </div>
             <div className="h-3 skew-plate bg-slate-900 border border-white/25 overflow-hidden">

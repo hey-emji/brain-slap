@@ -1,16 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import type { FighterSkin } from '../data/fighters';
+import type { AvatarConfig, VoicePackId } from '../data/avatar';
 import type { LobbyEmoteSfx } from '../engine/audioEngine';
-import { VrmAnimator } from '../engine/VrmAnimator';
-import { applyOpenPalmHand } from '../engine/vrmEffects';
-import { disposeVrm, loadVrmModel } from '../engine/vrmPoses';
-import {
-  createContactShadow,
-  loadSharedAnimationLibrary,
-  type GameClipName,
-} from '../engine/vrmRetargeter';
+import { createVinylStudioEnv, loadM2MLibrary } from '../engine/m2mLibrary';
+import { buildSlapRingStage } from '../engine/slapRingStage';
+import { VinylFighterAvatar } from '../engine/vinylAvatarBuilder';
 import { voiceEngine } from '../engine/voiceEngine';
+import { createContactShadow } from '../engine/vrmRetargeter';
 
 export interface LobbyEmoteEvent {
   id: number;
@@ -18,18 +14,13 @@ export interface LobbyEmoteEvent {
 }
 
 interface LobbyHero3DProps {
-  fighter: FighterSkin;
+  avatar: AvatarConfig;
+  voiceId: VoicePackId;
   emote: LobbyEmoteEvent | null;
   onTap: () => void;
 }
 
-function getPersonalityIdle(personality: FighterSkin['personality']): GameClipName {
-  if (personality === 'akira') return 'Idle_FoldArms';
-  if (personality === 'kira') return 'Idle_Fighter';
-  return 'Idle_Relaxed';
-}
-
-export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap }) => {
+export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ avatar, voiceId, emote, onTap }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const emoteRuntimeRef = useRef<{
     kind: LobbyEmoteSfx;
@@ -39,18 +30,20 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
   } | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const avatarKey = useMemo(() => JSON.stringify(avatar), [avatar]);
+
   useEffect(() => {
     if (emote && emote.id > 0) {
       const duration =
         emote.kind === 'victory'
-          ? 2.45
+          ? 2.4
           : emote.kind === 'taunt'
-          ? 2.2
-          : emote.kind === 'combo'
           ? 2.1
+          : emote.kind === 'combo'
+          ? 2.0
           : emote.kind === 'chalk'
           ? 1.55
-          : 1.85;
+          : 1.8;
       emoteRuntimeRef.current = { kind: emote.kind, elapsed: 0, stage: 0, duration };
     }
   }, [emote]);
@@ -59,54 +52,61 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
     const mount = mountRef.current;
     if (!mount) return;
 
-    voiceEngine.preloadFighter(fighter);
-    const idleClip = getPersonalityIdle(fighter.personality);
+    voiceEngine.preloadFighter(voiceId);
 
     let disposed = false;
     let rafId = 0;
-    let animator: VrmAnimator | null = null;
+    let fighter: VinylFighterAvatar | null = null;
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x131827);
+    scene.fog = new THREE.Fog(0x131827, 7.5, 16);
+
     const camera = new THREE.PerspectiveCamera(
-      34,
+      36,
       Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight),
       0.1,
       50
     );
-    camera.position.set(0, 1.1, 2.74);
-    camera.lookAt(0, 0.94, 0);
+    camera.position.set(0, 1.38, 3.65);
+    camera.lookAt(0, 0.88, 0);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: true,
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
-    renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.shadowMap.enabled = true;
     mount.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xfffaf5, 0x334155, 0.88));
-    const key = new THREE.DirectionalLight(0xfff7ee, 1.08);
-    key.position.set(1.6, 3.5, 3.4);
+    const envTex = createVinylStudioEnv(renderer);
+    scene.environment = envTex;
+
+    scene.add(new THREE.HemisphereLight(0xfff5e4, 0x26314a, 0.85));
+    const key = new THREE.DirectionalLight(0xfff4df, 1.25);
+    key.position.set(2.2, 4.8, 3.8);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(fighter.rimHex, 0.88);
-    rim.position.set(-2.4, 2.3, -3.2);
-    scene.add(rim);
+    const rimL = new THREE.DirectionalLight(0x38bdf8, 0.72);
+    rimL.position.set(-3.4, 2.5, -2.8);
+    scene.add(rimL);
 
-    const shadow = createContactShadow(0.46);
+    const rimR = new THREE.DirectionalLight(0xffb84d, 0.65);
+    rimR.position.set(3.4, 2.5, -2.8);
+    scene.add(rimR);
+
+    const stage = buildSlapRingStage({ includePodium: false });
+    scene.add(stage.group);
+
+    const shadow = createContactShadow(0.48);
+    shadow.position.y = 0.008;
     scene.add(shadow);
-
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.66, 0.022, 12, 48),
-      new THREE.MeshBasicMaterial({ color: fighter.auraHex, transparent: true, opacity: 0.82 })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.012;
-    scene.add(ring);
 
     const chalkPuffs: Array<{
       mesh: THREE.Mesh;
@@ -150,24 +150,19 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
     resizeObs.observe(mount);
 
     setLoading(true);
-    void Promise.all([
-      loadVrmModel(fighter.vrmUrl, fighter.variantTint),
-      loadSharedAnimationLibrary(),
-    ])
-      .then(([loadedVrm, libraryClips]) => {
-        if (disposed) {
-          disposeVrm(loadedVrm);
-          return;
-        }
-        loadedVrm.scene.rotation.set(0, Math.PI + (fighter.personality === 'akira' ? -0.14 : 0.14), 0);
-        scene.add(loadedVrm.scene);
-        animator = new VrmAnimator(loadedVrm, libraryClips, 0.5);
-        animator.play(idleClip, { loop: true, fadeIn: 0 });
-        animator.update(0.016, { ground: true });
+    void loadM2MLibrary()
+      .then((bundle) => {
+        if (disposed) return;
+        fighter = new VinylFighterAvatar(avatar, bundle, 1);
+        fighter.root.rotation.y = 0.14;
+        fighter.play('Idle_Relaxed', { loop: true, fadeIn: 0 });
+        fighter.setExpression('happy');
+        fighter.update(0.016, { ground: true, floorY: 0 });
+        scene.add(fighter.root);
         setLoading(false);
       })
       .catch((err) => {
-        console.error('Lobby VRM load error:', err);
+        console.error('Lobby Vinyl Brawler load error:', err);
         setLoading(false);
       });
 
@@ -182,96 +177,89 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
       elapsed += dt;
 
       for (const p of chalkPuffs) p.mesh.visible = false;
+      stage.update(elapsed, emoteRuntimeRef.current ? 0.85 : 0.2);
 
-      if (animator) {
-        const vrm = animator.vrm;
-        const blink = elapsed % 4.0 > 3.88 ? 1 : 0;
+      if (fighter) {
         const em = emoteRuntimeRef.current;
         let allowLift = false;
-        let postPose: ((v: typeof vrm) => void) | undefined;
+        let postPose: (() => void) | undefined;
 
         if (em) {
           em.elapsed += dt;
           const t = em.elapsed;
 
-          // 100% REAL FULL-BODY CC0 MOTION-CAPTURE TAP ANIMATIONS
           if (em.kind === 'victory') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Dance', { loop: true, fadeIn: 0.24, timeScale: 1.05 });
-              animator.addHairWindImpulse(0.9, 0.3, 0.6);
+              fighter.play('Dance', { loop: true, fadeIn: 0.22, timeScale: 1.05 });
+              fighter.addMotionImpulse(2.2, 1.0);
             }
-            animator.setExpression({ happy: 0.95, blink });
+            fighter.setExpression('happy');
           } else if (em.kind === 'taunt') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Idle_Talking', { loop: true, fadeIn: 0.24, timeScale: 1.08 });
-              animator.addHairWindImpulse(-0.8, 0.2, 0.5);
+              fighter.play('Idle_Talking', { loop: true, fadeIn: 0.22, timeScale: 1.08 });
             }
-            animator.setExpression({ happy: 0.62, angry: 0.22, aa: Math.abs(Math.sin(t * 11)) * 0.45, blink });
+            fighter.setExpression('smug');
           } else if (em.kind === 'chalk') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Prep_Clap', { loop: true, fadeIn: 0.18, timeScale: 1.15 });
-              animator.addHairWindImpulse(0, 0.2, 0.8);
+              fighter.play('Prep_Clap', { loop: true, fadeIn: 0.16, timeScale: 1.18 });
             }
-            postPose = (v) => applyOpenPalmHand(v, 'both', 0.9);
-            if (t >= 0.28 && t < 1.35) {
-              const e = (t - 0.28) % 0.52;
-              const fade = Math.max(0, 1 - e / 0.5);
+            postPose = () => fighter?.applyOpenPalm('both', 0.95);
+            if (t >= 0.24 && t < 1.35) {
+              const e = (t - 0.24) % 0.5;
+              const fade = Math.max(0, 1 - e / 0.48);
               for (const p of chalkPuffs) {
                 p.mesh.visible = fade > 0.05;
-                p.mesh.position.set(p.vx * e * 1.15, 1.08 + p.vy * e * 0.95, 0.32 + p.vz * e * 0.95);
+                p.mesh.position.set(p.vx * e * 1.15, 1.05 + p.vy * e * 0.95, 0.34 + p.vz * e * 0.95);
                 p.mesh.scale.setScalar(p.s0 * (0.75 + e * 2.2));
                 p.mat.opacity = 0.72 * fade;
               }
             }
-            animator.setExpression({ angry: 0.45, happy: t > 0.75 ? 0.45 : 0, blink });
+            fighter.setExpression('angry');
           } else if (em.kind === 'combo') {
             allowLift = true;
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Backflip', { loop: false, fadeIn: 0.16, timeScale: 1.15, clampWhenFinished: true });
-              animator.addHairWindImpulse(1.8, 0.4, 1.2);
+              fighter.play('Backflip', { loop: false, fadeIn: 0.14, timeScale: 1.15, clampWhenFinished: true });
+              fighter.triggerImpactSquash(0.35, 1);
             }
-            animator.setExpression({ angry: 0.75, happy: t > 0.9 ? 0.65 : 0, blink });
+            fighter.setExpression('angry');
           } else {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Victory_Pump', { loop: false, fadeIn: 0.2, timeScale: 1.1, clampWhenFinished: true });
-              animator.addHairWindImpulse(0.6, 0.3, 0.6);
+              fighter.play('Victory_Pump', { loop: false, fadeIn: 0.18, timeScale: 1.1, clampWhenFinished: true });
+              fighter.triggerImpactSquash(0.3, -1);
             }
-            animator.setExpression({ happy: 0.85, blink });
+            fighter.setExpression('happy');
           }
 
           if (t >= em.duration) {
             emoteRuntimeRef.current = null;
-            shadow.scale.setScalar(1);
-            vrm.scene.position.y = 0;
-            animator.play(idleClip, { loop: true, fadeIn: 0.36 });
+            fighter.root.position.y = 0;
+            fighter.play('Idle_Relaxed', { loop: true, fadeIn: 0.34 });
+            fighter.setExpression('happy');
           }
         } else {
-          if (animator.activeClip !== idleClip) {
-            animator.play(idleClip, { loop: true, fadeIn: 0.36 });
+          if (fighter.activeClip !== 'Idle_Relaxed') {
+            fighter.play('Idle_Relaxed', { loop: true, fadeIn: 0.34 });
           }
-          shadow.scale.setScalar(1);
-          animator.setExpression({
-            happy: fighter.personality === 'kira' ? 0.52 : 0.24,
-            angry: fighter.personality === 'akira' ? 0.25 : 0.1,
-            blink,
-          });
+          fighter.setExpression('happy');
         }
 
-        animator.update(dt, {
+        fighter.update(dt, {
           ground: true,
           allowLift,
           floorY: 0,
-          ambientWind: em ? 1.45 : 0.9,
           postMixerPose: postPose,
         });
-        ring.rotation.z = elapsed * 0.42;
+        shadow.position.set(fighter.root.position.x, 0.008, fighter.root.position.z);
+        shadow.scale.setScalar(Math.max(0.45, 1 - fighter.root.position.y * 0.35));
       }
 
+      camera.position.x = Math.sin(elapsed * 0.45) * 0.16;
+      camera.lookAt(0, 0.88, 0);
       renderer.render(scene, camera);
     };
 
@@ -281,30 +269,31 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
       disposed = true;
       window.cancelAnimationFrame(rafId);
       resizeObs.disconnect();
-      if (animator) {
-        const vrm = animator.vrm;
-        animator.dispose();
-        disposeVrm(vrm);
+      if (fighter) {
+        scene.remove(fighter.root);
+        fighter.dispose();
       }
+      stage.dispose();
+      envTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
         mount.removeChild(renderer.domElement);
       }
     };
-  }, [fighter.id, fighter.vrmUrl, fighter.personality, fighter.auraHex, fighter.rimHex, fighter.variantTint]);
+  }, [avatarKey, voiceId]);
 
   return (
     <button
       type="button"
       onClick={onTap}
       className="relative w-full h-full cursor-pointer focus:outline-none"
-      aria-label={`Tap ${fighter.name} to animate`}
+      aria-label={`Tap ${avatar.name} to animate`}
     >
       <div ref={mountRef} className="w-full h-full pointer-events-none" />
       {loading && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="broadcast-plate chamfer-sm px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-amber-300 animate-pulse">
-            Loading Fighter...
+            Entering Ring...
           </div>
         </div>
       )}

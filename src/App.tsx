@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaView } from './components/ArenaView';
+import { AvatarCreatorModal } from './components/AvatarCreatorModal';
 import { BootIntroOverlay } from './components/BootIntroOverlay';
 import { DiscoveryDexModal } from './components/DiscoveryDexModal';
 import { LobbyView, type StartDuelOptions } from './components/LobbyView';
 import { LockerModal } from './components/LockerModal';
 import { StoreModal } from './components/StoreModal';
-import { FIGHTERS, getFighterById } from './data/fighters';
+import type { AvatarConfig, VoicePackId } from './data/avatar';
 import { audioEngine } from './engine/audioEngine';
+import { preloadM2MLibrary } from './engine/m2mLibrary';
 import { voiceEngine } from './engine/voiceEngine';
-import { preloadVrmModel } from './engine/vrmPoses';
-import { preloadAnimationLibrary } from './engine/vrmRetargeter';
 import { exitNativeApp, useAndroidBackButton } from './hooks/useAndroidBackButton';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { loadProfile, saveProfile, type PlayerProfile } from './services/storage';
@@ -17,9 +17,9 @@ import { loadProfile, saveProfile, type PlayerProfile } from './services/storage
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [soundOn, setSoundOn] = useState(true);
-  const [bootState, setBootState] = useState<'boot' | 'guide' | 'done'>('boot');
+  const [bootState, setBootState] = useState<'boot' | 'guide' | 'creator_onboard' | 'done'>('boot');
   const [duelOptions, setDuelOptions] = useState<StartDuelOptions | null>(null);
-  const [activeModal, setActiveModal] = useState<'none' | 'locker' | 'dex' | 'store'>('none');
+  const [activeModal, setActiveModal] = useState<'none' | 'locker' | 'creator' | 'dex' | 'store'>('none');
   const [exitToastVisible, setExitToastVisible] = useState(false);
 
   const lobbyBackInterceptorRef = useRef<(() => boolean) | null>(null);
@@ -29,15 +29,11 @@ export const App: React.FC = () => {
 
   const viewport = useViewportMetrics();
 
-  // Preload 3D VRM models + shared CC0 mocap library right behind the HEY EMJI boot splash!
+  // Preload native CC0 Mesh2Motion animation pack + player's active neural voice pack right at boot!
   useEffect(() => {
-    preloadAnimationLibrary();
-    const active = getFighterById(profile.fighterId);
-    preloadVrmModel(active.vrmUrl);
-    voiceEngine.preloadFighter(active);
-    const other = FIGHTERS.find((f) => f.vrmUrl !== active.vrmUrl);
-    if (other) preloadVrmModel(other.vrmUrl);
-  }, [profile.fighterId]);
+    preloadM2MLibrary();
+    voiceEngine.preloadFighter(profile.voiceId);
+  }, [profile.voiceId]);
 
   useEffect(() => {
     saveProfile(profile);
@@ -47,6 +43,9 @@ export const App: React.FC = () => {
     if (bootState === 'guide') {
       audioEngine.back();
       setBootState('done');
+      return;
+    }
+    if (bootState === 'creator_onboard') {
       return;
     }
 
@@ -95,12 +94,37 @@ export const App: React.FC = () => {
     setProfile((prev) => updater(prev));
   };
 
-  const handleBootFinish = useCallback((completedOnboarding: boolean) => {
-    if (completedOnboarding) {
-      setProfile((prev) => ({ ...prev, hasSeenOnboarding: true }));
-    }
-    setBootState('done');
-  }, []);
+  const handleBootFinish = useCallback(
+    (completedOnboarding: boolean) => {
+      if (completedOnboarding) {
+        setProfile((prev) => ({ ...prev, hasSeenOnboarding: true }));
+      }
+      if (!profile.hasCreatedAvatar && bootState !== 'guide') {
+        setBootState('creator_onboard');
+      } else {
+        setBootState('done');
+      }
+    },
+    [bootState, profile.hasCreatedAvatar]
+  );
+
+  const handleSaveAvatar = useCallback(
+    (avatar: AvatarConfig, voiceId: VoicePackId) => {
+      setProfile((prev) => ({
+        ...prev,
+        avatar,
+        voiceId,
+        hasCreatedAvatar: true,
+        hasSeenOnboarding: true,
+      }));
+      if (bootState === 'creator_onboard') {
+        setBootState('done');
+      } else {
+        setActiveModal('none');
+      }
+    },
+    [bootState]
+  );
 
   return (
     <div
@@ -138,6 +162,10 @@ export const App: React.FC = () => {
               audioEngine.pop();
               setActiveModal('locker');
             }}
+            onOpenCreator={() => {
+              audioEngine.pop();
+              setActiveModal('creator');
+            }}
             onOpenDex={() => {
               audioEngine.pop();
               setActiveModal('dex');
@@ -161,7 +189,18 @@ export const App: React.FC = () => {
           <LockerModal
             profile={profile}
             onUpdateProfile={handleUpdateProfile}
+            onOpenCreator={() => setActiveModal('creator')}
             onClose={() => setActiveModal('none')}
+          />
+        )}
+
+        {activeModal === 'creator' && (
+          <AvatarCreatorModal
+            initialAvatar={profile.avatar}
+            initialVoiceId={profile.voiceId}
+            ownedVoices={profile.ownedVoices}
+            onSave={handleSaveAvatar}
+            onCancel={() => setActiveModal('none')}
           />
         )}
 
@@ -177,11 +216,21 @@ export const App: React.FC = () => {
           />
         )}
 
-        {bootState !== 'done' && (
+        {(bootState === 'boot' || bootState === 'guide') && (
           <BootIntroOverlay
             showOnboardingAfter={!profile.hasSeenOnboarding}
             startAtOnboarding={bootState === 'guide'}
             onFinish={handleBootFinish}
+          />
+        )}
+
+        {bootState === 'creator_onboard' && (
+          <AvatarCreatorModal
+            initialAvatar={profile.avatar}
+            initialVoiceId={profile.voiceId}
+            ownedVoices={profile.ownedVoices}
+            isOnboarding
+            onSave={handleSaveAvatar}
           />
         )}
 

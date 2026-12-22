@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getFighterById } from '../data/fighters';
 import { audioEngine, type LobbyEmoteSfx } from '../engine/audioEngine';
 import { generateFriendCode, getTodayDateSeed } from '../engine/answerValidator';
-import { STAGE_BG_URL } from '../engine/spriteLoader';
 import { voiceEngine } from '../engine/voiceEngine';
 import {
   isSupabaseConfigured,
@@ -44,6 +42,7 @@ interface LobbyViewProps {
   onToggleSound: () => void;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   onOpenLocker: () => void;
+  onOpenCreator: () => void;
   onOpenDex: () => void;
   onOpenStore: () => void;
   onOpenGuide: () => void;
@@ -51,11 +50,11 @@ interface LobbyViewProps {
 }
 
 const LOBBY_EMOTES: Array<{ kind: LobbyEmoteSfx; label: string; line: string }> = [
-  { kind: 'chalk',   label: 'RUB PALMS!',      line: 'Warming up these hands.' },
-  { kind: 'stretch', label: 'CRACK KNUCKLES!', line: 'Getting loose for Round 1.' },
+  { kind: 'chalk',   label: 'CHALK CLAP!',     line: 'Warming up these hands.' },
+  { kind: 'stretch', label: 'VICTORY PUMP!',   line: 'Getting loose for Round 1.' },
   { kind: 'taunt',   label: 'BRING IT ON!',    line: 'Hit me with your rarest word!' },
-  { kind: 'combo',   label: 'SHADOW SLAP!',    line: 'Forehand, backhand—lights out!' },
-  { kind: 'victory', label: 'CHAMP FLEX!',     line: 'Common answers? Easy K.O.' },
+  { kind: 'combo',   label: 'SHOWOFF FLIP!',   line: 'Forehand, backhand—lights out!' },
+  { kind: 'victory', label: 'RING DANCE!',     line: 'Common answers? Easy K.O.' },
 ];
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
@@ -64,18 +63,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   backInterceptorRef,
   onToggleSound,
   onOpenLocker,
+  onOpenCreator,
   onOpenDex,
   onOpenStore,
   onOpenGuide,
   onStartDuel
 }) => {
-  const fighter = getFighterById(profile.fighterId);
   const [emote, setEmote] = useState<LobbyEmoteEvent | null>(null);
   const lastEmoteIdxRef = useRef(-1);
 
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [friendCode, setFriendCode] = useState(() => generateFriendCode());
-  const [playerName, setPlayerName] = useState('STRIKER');
+  const [playerName, setPlayerName] = useState(() => profile.avatar.name || 'STRIKER');
 
   const [liveHandle, setLiveHandle] = useState<LiveRoomHandle | null>(null);
   const [livePeers, setLivePeers] = useState<RoomPeer[]>([]);
@@ -112,7 +111,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   }, []);
 
   const handleHeroTap = () => {
-    // Pick a random non-repeating full-body mocap animation + personalized voice line!
     let idx = Math.floor(Math.random() * LOBBY_EMOTES.length);
     if (idx === lastEmoteIdxRef.current) {
       idx = (idx + 1) % LOBBY_EMOTES.length;
@@ -121,7 +119,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     const chosen = LOBBY_EMOTES[idx];
 
     audioEngine.emote(chosen.kind);
-    voiceEngine.speakEmote(fighter, chosen.kind);
+    voiceEngine.speakEmote(profile.voiceId, chosen.kind);
     setEmote({ id: Date.now(), kind: chosen.kind });
   };
 
@@ -133,8 +131,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
     const peer: RoomPeer = {
       playerId: `p-${Math.random().toString(36).slice(2, 8)}`,
-      name: playerName.trim().toUpperCase() || 'STRIKER',
-      fighterId: profile.fighterId,
+      name: playerName.trim().toUpperCase() || profile.avatar.name || 'STRIKER',
+      fighterId: profile.voiceId,
       ultId: profile.ultId,
       isHost
     };
@@ -192,37 +190,34 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const opponentInRoom = livePeers.find((p) => p.playerId !== localPeerRef.current?.playerId);
 
   return (
-    <div className="relative h-full w-full flex flex-col justify-between overflow-hidden select-none">
-      {/* FULL-BLEED HD ANIME STADIUM BACKDROP */}
-      <img
-        src={STAGE_BG_URL}
-        alt="Tournament Arena"
-        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
-      />
-      <div className="absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-[#060913]/92 via-[#060913]/45 to-transparent pointer-events-none" />
-      <div className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-[#060913]/96 via-[#060913]/72 to-transparent pointer-events-none" />
+    <div className="relative h-full w-full flex flex-col justify-between overflow-hidden select-none bg-[#131827]">
+      {/* FULL-BLEED 60FPS 3D VINYL TOY BRAWLER + REAL 3D STADIUM RING */}
+      <div className="absolute inset-0 z-0">
+        <LobbyHero3D avatar={profile.avatar} voiceId={profile.voiceId} emote={emote} onTap={handleHeroTap} />
+      </div>
+      <div className="absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-[#060913]/88 via-[#060913]/35 to-transparent pointer-events-none z-[1]" />
+      <div className="absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-[#060913]/96 via-[#060913]/65 to-transparent pointer-events-none z-[1]" />
 
-      {/* TOP BROADCAST HUD BAR (Custom Chamfered Plates, Zero Emojis) */}
+      {/* TOP BROADCAST HUD BAR */}
       <header className="relative z-20 px-3 pt-3 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={onOpenLocker}
+          onClick={onOpenCreator}
           className="broadcast-plate chamfer-sm px-2.5 py-1.5 flex items-center gap-2.5 cursor-pointer hover:border-amber-400/70 transition"
         >
           <div
-            className="w-10 h-10 chamfer-sm border-2 overflow-hidden shrink-0"
-            style={{ borderColor: fighter.accent }}
+            className="w-9 h-9 chamfer-sm border-2 flex items-center justify-center shrink-0"
+            style={{
+              borderColor: '#ffc400',
+              background: `linear-gradient(135deg, ${profile.avatar.hairColor}55, ${profile.avatar.topColor}cc)`,
+            }}
           >
-            <img
-              src={fighter.portraitUrl}
-              alt={fighter.name}
-              className="w-full h-full object-cover"
-            />
+            <SlapHandIcon className="w-5 h-5 text-white" />
           </div>
           <div className="text-left leading-tight pr-1">
             <div className="flex items-center gap-1.5">
               <span className="font-display italic text-xs tracking-wider text-white">
-                {fighter.name}
+                {profile.avatar.name}
               </span>
               {profile.adFree && (
                 <span className="text-[9px] font-bold px-1.5 py-0.5 bg-amber-400 text-slate-950 tracking-wider">
@@ -292,7 +287,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             className="rail-tab pl-3 pr-2.5 py-2 flex flex-col items-center gap-0.5 text-white w-[64px]"
           >
             <RosterIcon className="w-5 h-5 text-amber-400" />
-            <span className="text-[9px] tracking-widest">ROSTER</span>
+            <span className="text-[9px] tracking-widest">MOVES</span>
           </button>
           <button
             type="button"
@@ -326,12 +321,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </button>
         </div>
 
-        {/* Unobstructed Full-Bleed 60fps 3D Anime Fighter (Zero top subtitle overlay!) */}
-        <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-end">
-          <div className="w-full flex-1 min-h-0">
-            <LobbyHero3D fighter={fighter} emote={emote} onTap={handleHeroTap} />
-          </div>
-        </div>
+        {/* Transparent tap zone directly over the 3D fighter */}
+        <button
+          type="button"
+          onClick={handleHeroTap}
+          className="relative flex-1 min-h-0 w-full cursor-pointer focus:outline-none"
+          aria-label={`Tap ${profile.avatar.name} to animate`}
+        />
       </div>
 
       {/* BOTTOM BESPOKE ARCADE PLAY DOCK */}
