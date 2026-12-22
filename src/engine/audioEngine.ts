@@ -135,6 +135,35 @@ class AudioEngine {
     this.tone(310, 120, 0.08, 'triangle', 0.18, 0);
   }
 
+  /** Hydraulic pneumatic hiss + low mechanical rumble as the center podium retracts into the floor */
+  podiumCollapse(): void {
+    this.noiseBurst(0.36, 2600, 0.2, 0, 'highpass', 0.8);
+    this.tone(110, 44, 0.4, 'sawtooth', 0.16, 0);
+    this.tone(68, 32, 0.42, 'sine', 0.22, 0.02);
+  }
+
+  /** Brisk dry skin-on-skin palm rub sound when preparing slapping hands */
+  handRub(): void {
+    this.noiseBurst(0.11, 2200, 0.16, 0, 'bandpass', 1.6);
+    this.noiseBurst(0.11, 2600, 0.16, 0.15, 'bandpass', 1.6);
+    this.noiseBurst(0.11, 2300, 0.15, 0.3, 'bandpass', 1.6);
+  }
+
+  /** Crisp realistic knuckle-popping snaps! */
+  knucklePop(): void {
+    this.noiseBurst(0.026, 4100, 0.32, 0.06, 'highpass', 1.8);
+    this.tone(240, 110, 0.04, 'triangle', 0.14, 0.06);
+    this.noiseBurst(0.026, 3800, 0.3, 0.22, 'highpass', 1.8);
+    this.tone(220, 95, 0.04, 'triangle', 0.14, 0.22);
+    this.noiseBurst(0.03, 4400, 0.34, 0.38, 'highpass', 1.8);
+  }
+
+  /** Grounded sneaker step thump on the wooden arena floor */
+  footstep(): void {
+    this.tone(105, 48, 0.065, 'sine', 0.14, 0);
+    this.noiseBurst(0.04, 720, 0.09, 0, 'lowpass', 1.0);
+  }
+
   /** Escalating broadcast countdown tick (urgent double-pulse + heartbeat at <= 3s!) */
   tick(secondsLeft = 3): void {
     if (secondsLeft <= 3) {

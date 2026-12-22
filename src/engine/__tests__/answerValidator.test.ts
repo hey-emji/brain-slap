@@ -12,10 +12,10 @@ import {
 } from '../answerValidator';
 
 describe('Brain Slap 5-tier global trivia & validation engine', () => {
-  it('loads 16 100% global categories with 1,250+ ranked answers', () => {
-    expect(CATEGORIES.length).toBe(16);
+  it('loads 35+ 100% global categories with 3,000+ ranked answers', () => {
+    expect(CATEGORIES.length).toBeGreaterThanOrEqual(35);
     const total = CATEGORIES.reduce((acc, cat) => acc + Object.keys(cat.answers).length, 0);
-    expect(total).toBeGreaterThan(1250);
+    expect(total).toBeGreaterThan(3000);
   });
 
   it('maps all 5 rarity tiers accurately (COMMON -> UNCOMMON -> RARE -> EPIC -> MYTHIC)', () => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getFighterById, getUltimateById } from '../data/fighters';
+import { getFighterById } from '../data/fighters';
 import { audioEngine, type LobbyEmoteSfx } from '../engine/audioEngine';
 import { generateFriendCode, getTodayDateSeed } from '../engine/answerValidator';
 import { STAGE_BG_URL } from '../engine/spriteLoader';
@@ -50,11 +50,11 @@ interface LobbyViewProps {
 }
 
 const LOBBY_EMOTES: Array<{ kind: LobbyEmoteSfx; label: string; line: string }> = [
-  { kind: 'chalk',   label: 'CHALK UP!',     line: 'Powdered up. Ready to slap.' },
-  { kind: 'taunt',   label: 'BRING IT ON!',  line: 'Hit me with your rarest word!' },
-  { kind: 'combo',   label: 'SHADOW SLAP!',  line: 'One-two straight across the table!' },
-  { kind: 'victory', label: 'CHAMP FLEX!',   line: 'Common answers? Easy K.O.' },
-  { kind: 'stretch', label: 'WARM UP!',      line: 'Staying loose for Round 1.' },
+  { kind: 'chalk',   label: 'RUB PALMS!',      line: 'Warming up these hands.' },
+  { kind: 'stretch', label: 'CRACK KNUCKLES!', line: 'Getting loose for Round 1.' },
+  { kind: 'taunt',   label: 'BRING IT ON!',    line: 'Hit me with your rarest word!' },
+  { kind: 'combo',   label: 'SHADOW SLAP!',    line: 'Forehand, backhand—lights out!' },
+  { kind: 'victory', label: 'CHAMP FLEX!',     line: 'Common answers? Easy K.O.' },
 ];
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
@@ -68,7 +68,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onStartDuel
 }) => {
   const fighter = getFighterById(profile.fighterId);
-  const ult = getUltimateById(profile.ultId);
   const [emote, setEmote] = useState<LobbyEmoteEvent | null>(null);
   const [emoteBanner, setEmoteBanner] = useState<{ label: string; line: string } | null>(null);
   const lastEmoteIdxRef = useRef(-1);
@@ -123,11 +122,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     const chosen = LOBBY_EMOTES[idx];
 
     audioEngine.emote(chosen.kind);
-    voiceEngine.speakEmote(
-      fighter,
-      chosen.line,
-      chosen.kind === 'combo' ? 'kiai' : chosen.kind === 'chalk' ? 'chalk' : 'smug'
-    );
+    voiceEngine.speakEmote(fighter, chosen.kind);
     setEmote({ id: Date.now(), kind: chosen.kind });
     setEmoteBanner({ label: chosen.label, line: chosen.line });
 
@@ -275,22 +270,17 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
         </div>
       </header>
 
-      {/* CENTER STAGE: CUSTOM CHAMPIONSHIP TITLE + LIVE 3D FIGHTER + FLUSH ARCADE SIDE RAIL */}
+      {/* CENTER STAGE: CLEAN TITLE + FULL-BLEED 3D FIGHTER + FLUSH ARCADE SIDE RAIL */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-between px-3 py-1">
-        {/* Custom Fighting-Game Title Lockup */}
-        <div className="text-center mt-1 pointer-events-none">
-          <div className="inline-block skew-plate px-4 py-0.5 bg-[#090d18] border-y-2 border-amber-400 shadow-lg">
-            <span className="unskew block font-condensed font-extrabold text-[11px] tracking-[0.26em] text-amber-300 uppercase">
-              PRO SLAP LEAGUE // 3D ARENA
-            </span>
-          </div>
-          <h1 className="logo-stroke text-4xl text-white mt-0.5 leading-none">
+        {/* Clean Minimal Title Lockup */}
+        <div className="text-center mt-1.5 pointer-events-none">
+          <h1 className="logo-stroke text-4xl text-white leading-none">
             BRAIN <span className="text-[#ffc400]">SLAP!</span>
           </h1>
         </div>
 
-        {/* Flush Right-Edge Sharp Arcade Navigation Rail (Zero floating generic cards) */}
-        <div className="absolute right-0 top-20 flex flex-col gap-2 z-30">
+        {/* Flush Right-Edge Sharp Arcade Navigation Rail */}
+        <div className="absolute right-0 top-16 flex flex-col gap-2 z-30">
           <button
             type="button"
             onClick={onOpenLocker}
@@ -332,9 +322,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </button>
         </div>
 
-        {/* Live 60fps 3D Anime Hero with Personality Idle + 5 Random Tap Emotes */}
+        {/* Unobstructed Full-Bleed 60fps 3D Anime Fighter */}
         <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-end">
-          {emoteBanner ? (
+          {emoteBanner && (
             <div className="absolute top-1 z-30 slam-in broadcast-plate-gold chamfer-sm px-3.5 py-1.5 text-center pointer-events-none">
               <div className="font-display italic text-xs tracking-wider text-amber-300 leading-none">
                 {emoteBanner.label}
@@ -343,22 +333,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 &ldquo;{emoteBanner.line}&rdquo;
               </div>
             </div>
-          ) : (
-            <div className="absolute bottom-9 left-3 z-20 pointer-events-none">
-              <div className="text-[10px] font-bold tracking-[0.18em] uppercase text-slate-300/85 bg-slate-950/65 px-2 py-0.5 border-l-2 border-cyan-400">
-                TAP FIGHTER TO EMOTE
-              </div>
-            </div>
           )}
 
           <div className="w-full flex-1 min-h-0">
             <LobbyHero3D fighter={fighter} emote={emote} onTap={handleHeroTap} />
-          </div>
-
-          <div className="broadcast-plate chamfer-sm px-3.5 py-1 mb-1 text-[10px] font-bold tracking-wider uppercase text-slate-300 flex items-center gap-1.5 pointer-events-none border-amber-400/35">
-            <BoltIcon className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-amber-300">ULTIMATE:</span>
-            <span className="text-white">{ult.name}</span>
           </div>
         </div>
       </div>

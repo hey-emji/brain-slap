@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CATEGORIES, type TriviaCategory } from '../data/categories';
 import { FIGHTERS, getFighterById, getUltimateById, type FighterSkin } from '../data/fighters';
-import { TWIST_MODIFIERS, type TwistModifier } from '../data/modifiers';
+import type { TwistModifier } from '../data/modifiers';
 import {
   computeSlapDamage,
   evaluateAnswer,
@@ -125,12 +125,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const playerFighter = getFighterById(profile.fighterId);
   const currentCat = catQueue[(round - 1 + catOffset) % catQueue.length];
-  const currentModifier: TwistModifier | null =
-    options.mode === 'demo'
-      ? null
-      : round >= 3
-      ? TWIST_MODIFIERS[(round - 3) % TWIST_MODIFIERS.length]
-      : null;
+  const currentModifier: TwistModifier | null = null;
 
   const clearScheduledTimers = useCallback(() => {
     timersRef.current.forEach((id) => {
@@ -743,12 +738,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               />
             </div>
 
-            <div className="p-2.5 space-y-2">
-              {/* Category Prompt + HUGE Broadcast Countdown Clock */}
-              <div className="flex items-center justify-between gap-2">
+            <div className="p-3 space-y-2.5">
+              {/* HUGE Unmissable Question Prompt + Broadcast Countdown Clock */}
+              <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.18em] text-amber-300 uppercase">
-                    <span>RARE PROMPT</span>
+                  <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-amber-300 uppercase">
+                    <span>QUESTION</span>
                     {options.mode === 'daily' && <span className="text-cyan-300">// DAILY</span>}
                     {options.mode === 'live' && (
                       <span className="text-emerald-300">// LIVE {options.liveRoom?.roomCode}</span>
@@ -760,18 +755,21 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                         className="ml-auto inline-flex items-center gap-1 text-cyan-300 hover:text-white cursor-pointer"
                       >
                         <RefreshIcon className="w-3 h-3" />
-                        <span>REROLL</span>
+                        <span>SKIP</span>
                       </button>
                     )}
                   </div>
-                  <div className="anime-title text-lg sm:text-xl text-white leading-tight break-words mt-0.5">
+                  <div
+                    className="font-display italic text-[24px] sm:text-[28px] text-white leading-[1.1] tracking-wide break-words mt-1"
+                    style={{ textShadow: '0 2px 0 #090d18' }}
+                  >
                     {currentCat.title}
                   </div>
                 </div>
 
                 {/* BIG OBVIOUS BROADCAST CLOCK PLATE */}
                 <div
-                  className={`chamfer-sm px-2.5 py-1.5 min-w-[66px] border-2 flex items-center justify-center gap-1 shrink-0 transition-transform ${
+                  className={`chamfer-sm px-2.5 py-2 min-w-[68px] border-2 flex items-center justify-center gap-1 shrink-0 transition-transform ${
                     isDangerTime
                       ? 'bg-[#ff2a55] border-[#ffe53b] text-white scale-110 animate-pulse shadow-[0_0_20px_rgba(255,42,85,0.85)]'
                       : isWarnTime
@@ -780,18 +778,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   }`}
                 >
                   <TimerIcon className="w-4 h-4 shrink-0" />
-                  <span className="font-display italic text-xl leading-none tabular-nums">
+                  <span className="font-display italic text-2xl leading-none tabular-nums">
                     {String(timeLeft).padStart(2, '0')}
                   </span>
                 </div>
               </div>
-
-              {/* Active Twist Modifier Ribbon */}
-              {currentModifier && (
-                <div className="px-2.5 py-1 bg-[#ff2a55]/90 border-l-4 border-[#ffe53b] text-[11px] font-bold uppercase tracking-wider text-white">
-                  TWIST // {currentModifier.label}
-                </div>
-              )}
 
               {/* Answer Input + Custom Slap Button */}
               <div className="flex gap-2">
