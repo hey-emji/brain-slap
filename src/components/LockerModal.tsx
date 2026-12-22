@@ -1,7 +1,7 @@
 import React from 'react';
 import { FIGHTERS, ULTIMATES, type UltimateId } from '../data/fighters';
 import { audioEngine } from '../engine/audioEngine';
-import { getSpriteUrl } from '../engine/spriteLoader';
+import { voiceEngine } from '../engine/voiceEngine';
 import type { PlayerProfile } from '../services/storage';
 import { BoltIcon, CoinIcon, RosterIcon } from './GameIcons';
 
@@ -34,11 +34,14 @@ export const LockerModal: React.FC<LockerModalProps> = ({
   };
 
   const handleSelectFighter = (id: string, price: number) => {
+    const picked = FIGHTERS.find((f) => f.id === id);
     if (profile.ownedFighters.includes(id)) {
       audioEngine.pop();
+      if (picked) voiceEngine.speakIntro(picked);
       onUpdateProfile((prev) => ({ ...prev, fighterId: id }));
     } else if (profile.coins >= price) {
       audioEngine.confirm();
+      if (picked) voiceEngine.speakIntro(picked);
       onUpdateProfile((prev) => ({
         ...prev,
         coins: prev.coins - price,
@@ -67,7 +70,7 @@ export const LockerModal: React.FC<LockerModalProps> = ({
         {/* Fighters Grid */}
         <div className="space-y-2">
           <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-            Select Fighter (Unique Idle Personality)
+            Select Fighter (Unique Voice &amp; Stance)
           </div>
           <div className="grid grid-cols-3 gap-2">
             {FIGHTERS.map((f) => {
@@ -78,18 +81,23 @@ export const LockerModal: React.FC<LockerModalProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => handleSelectFighter(f.id, f.price)}
-                  className={`p-2 chamfer-sm border-2 text-center flex flex-col items-center gap-1 transition cursor-pointer ${
+                  className={`p-1.5 chamfer-sm border-2 text-center flex flex-col items-center gap-1 transition cursor-pointer ${
                     equipped
                       ? 'bg-amber-400/18 border-amber-400 shadow-[0_0_16px_rgba(255,196,0,0.3)]'
                       : 'bg-slate-950/85 border-white/15 hover:border-white/40'
                   }`}
                 >
-                  <img
-                    src={getSpriteUrl(f.id, 'idle')}
-                    alt={f.name}
-                    className="w-15 h-15 object-contain"
-                  />
-                  <div className="font-display italic text-[11px] text-white leading-tight">
+                  <div
+                    className="w-full aspect-square chamfer-sm overflow-hidden border"
+                    style={{ borderColor: equipped ? '#ffc400' : `${f.accent}66` }}
+                  >
+                    <img
+                      src={f.portraitUrl}
+                      alt={f.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="font-display italic text-[11px] text-white leading-tight mt-0.5">
                     {f.name}
                   </div>
                   <div

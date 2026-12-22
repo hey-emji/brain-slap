@@ -6,6 +6,11 @@ import {
   retargetVrmClips,
   type GameClipName,
 } from './vrmRetargeter';
+import {
+  VrmExpressionBlender,
+  VrmSpringPhysicsDriver,
+  type ExpressionMap,
+} from './vrmEffects';
 
 export interface PlayClipOptions {
   loop?: boolean;
@@ -16,23 +21,36 @@ export interface PlayClipOptions {
   forceRestart?: boolean;
 }
 
+export interface AnimatorUpdateOptions {
+  ground?: boolean;
+  allowLift?: boolean;
+  floorY?: number;
+  ambientWind?: number;
+  /** Optional post-mixer bone overlay (e.g. open-hand slap arcs & enemy reaction overlays) applied BEFORE vrm.update(dt) */
+  postMixerPose?: (vrm: VRM) => void;
+}
+
 /**
  * Drives a VRM avatar with real retargeted motion-capture clips via THREE.AnimationMixer,
- * silky crossfading, natural hair/cloth spring physics, and mathematical foot-sole grounding
- * so characters stand with genuine human weight and never float.
+ * silky crossfading, smooth expression damping, Genshin-style dynamic hair/cloth spring physics,
+ * post-mixer open-hand slap overlays, and mathematical foot-sole grounding.
  */
 export class VrmAnimator {
   public readonly vrm: VRM;
   public readonly mixer: THREE.AnimationMixer;
   public readonly soleOffset: number;
+  public readonly springs: VrmSpringPhysicsDriver;
+  public readonly expressions: VrmExpressionBlender;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private currentName: string | null = null;
   private currentAction: THREE.AnimationAction | null = null;
 
-  constructor(vrm: VRM, libraryClips: THREE.AnimationClip[]) {
+  constructor(vrm: VRM, libraryClips: THREE.AnimationClip[], phaseSeed = 0) {
     this.vrm = vrm;
     this.soleOffset = measureFootSoleOffset(vrm);
     this.mixer = new THREE.AnimationMixer(vrm.scene);
+    this.springs = new VrmSpringPhysicsDriver(vrm, phaseSeed);
+    this.expressions = new VrmExpressionBlender();
 
     const retargeted = retargetVrmClips(libraryClips, vrm);
     for (const [name, clip] of retargeted) {
@@ -44,13 +62,21 @@ export class VrmAnimator {
     return this.currentName;
   }
 
+  public setExpression(values: ExpressionMap): void {
+    this.expressions.setTarget(values);
+  }
+
+  public addHairWindImpulse(x: number, y: number, z: number): void {
+    this.springs.addImpulse(x, y, z);
+  }
+
   public play(name: GameClipName, opts: PlayClipOptions = {}): THREE.AnimationAction | null {
     const next = this.actions.get(name);
     if (!next) return null;
 
     const {
       loop = true,
-      fadeIn = 0.22,
+      fadeIn = 0.28,
       timeScale = 1,
       clampWhenFinished = false,
       startAt = 0,
@@ -83,9 +109,21 @@ export class VrmAnimator {
     return next;
   }
 
-  public update(dt: number, options: { ground?: boolean; allowLift?: boolean; floorY?: number } = {}): void {
-    const { ground = true, allowLift = false, floorY = 0 } = options;
+  public update(dt: number, options: AnimatorUpdateOptions = {}): void {
+    const {
+      ground = true,
+      allowLift = false,
+      floorY = 0,
+      ambientWind = 1.0,
+      postMixerPose,
+    } = options;
+
     this.mixer.update(dt);
+    if (postMixerPose) {
+      postMixerPose(this.vrm);
+    }
+    this.expressions.update(this.vrm, dt);
+    this.springs.update(dt, ambientWind);
     this.vrm.update(dt);
     if (ground) {
       groundVrmFeet(this.vrm, this.soleOffset, floorY, allowLift);

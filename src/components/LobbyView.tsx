@@ -3,6 +3,7 @@ import { getFighterById, getUltimateById } from '../data/fighters';
 import { audioEngine, type LobbyEmoteSfx } from '../engine/audioEngine';
 import { generateFriendCode, getTodayDateSeed } from '../engine/answerValidator';
 import { STAGE_BG_URL } from '../engine/spriteLoader';
+import { voiceEngine } from '../engine/voiceEngine';
 import {
   isSupabaseConfigured,
   joinLiveRoom,
@@ -122,6 +123,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     const chosen = LOBBY_EMOTES[idx];
 
     audioEngine.emote(chosen.kind);
+    voiceEngine.speakEmote(
+      fighter,
+      chosen.line,
+      chosen.kind === 'combo' ? 'kiai' : chosen.kind === 'chalk' ? 'chalk' : 'smug'
+    );
     setEmote({ id: Date.now(), kind: chosen.kind });
     setEmoteBanner({ label: chosen.label, line: chosen.line });
 
@@ -214,13 +220,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           className="broadcast-plate chamfer-sm px-2.5 py-1.5 flex items-center gap-2.5 cursor-pointer hover:border-amber-400/70 transition"
         >
           <div
-            className="w-9 h-9 chamfer-sm border-2 flex items-center justify-center font-display italic text-sm text-white shrink-0"
-            style={{
-              borderColor: fighter.accent,
-              background: `linear-gradient(135deg, ${fighter.badgeBg}, #090d18)`
-            }}
+            className="w-10 h-10 chamfer-sm border-2 overflow-hidden shrink-0"
+            style={{ borderColor: fighter.accent }}
           >
-            {fighter.name.slice(0, 2)}
+            <img
+              src={fighter.portraitUrl}
+              alt={fighter.name}
+              className="w-full h-full object-cover"
+            />
           </div>
           <div className="text-left leading-tight pr-1">
             <div className="flex items-center gap-1.5">

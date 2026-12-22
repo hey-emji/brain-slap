@@ -1,5 +1,12 @@
 export type FighterPersonality = 'ryo' | 'kira' | 'akira';
 
+export interface FighterVariantTint {
+  /** Subtle multiplicative color tint applied to clothing/outfit meshes (never skin/eyes!) */
+  outfitTint?: number;
+  /** Subtle multiplicative tint applied to hair meshes */
+  hairTint?: number;
+}
+
 export interface FighterSkin {
   id: string;
   name: string;
@@ -10,8 +17,13 @@ export interface FighterSkin {
   badgeBg: string;
   price: number;
   vrmUrl: string;
+  portraitUrl: string;
   auraHex: number;
   rimHex: number;
+  variantTint?: FighterVariantTint;
+  voicePitch: number;
+  voiceRate: number;
+  voiceGender: 'male' | 'female';
 }
 
 export type UltimateId = 'giga' | 'flurry' | 'eraser' | 'meteor';
@@ -34,8 +46,12 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#78350f',
     price: 0,
     vrmUrl: '/models/ryo.vrm',
+    portraitUrl: '/assets/portraits/ryo.png',
     auraHex: 0xffc400,
-    rimHex: 0x38bdf8
+    rimHex: 0x38bdf8,
+    voicePitch: 0.86,
+    voiceRate: 1.08,
+    voiceGender: 'male'
   },
   {
     id: 'kira',
@@ -47,8 +63,12 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#164e63',
     price: 0,
     vrmUrl: '/models/kira.vrm',
+    portraitUrl: '/assets/portraits/kira.png',
     auraHex: 0x00e5ff,
-    rimHex: 0x60a5fa
+    rimHex: 0x60a5fa,
+    voicePitch: 1.32,
+    voiceRate: 1.14,
+    voiceGender: 'female'
   },
   {
     id: 'akira',
@@ -60,8 +80,12 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#7c2d12',
     price: 90,
     vrmUrl: '/models/akira.vrm',
+    portraitUrl: '/assets/portraits/akira.png',
     auraHex: 0xff2a55,
-    rimHex: 0xc084fc
+    rimHex: 0xc084fc,
+    voicePitch: 1.12,
+    voiceRate: 1.06,
+    voiceGender: 'female'
   },
   {
     id: 'ryo_blaze',
@@ -73,8 +97,13 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#0c4a6e',
     price: 140,
     vrmUrl: '/models/ryo.vrm',
+    portraitUrl: '/assets/portraits/ryo_blaze.png',
     auraHex: 0x38bdf8,
-    rimHex: 0x06b6d4
+    rimHex: 0x00e5ff,
+    variantTint: { outfitTint: 0x6ecbff, hairTint: 0x7dd3fc },
+    voicePitch: 0.78,
+    voiceRate: 1.02,
+    voiceGender: 'male'
   },
   {
     id: 'kira_nova',
@@ -86,8 +115,13 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#831843',
     price: 180,
     vrmUrl: '/models/kira.vrm',
+    portraitUrl: '/assets/portraits/kira_nova.png',
     auraHex: 0xf472b6,
-    rimHex: 0xffc400
+    rimHex: 0xffc400,
+    variantTint: { outfitTint: 0xffa6d8, hairTint: 0xf0abfc },
+    voicePitch: 1.42,
+    voiceRate: 1.18,
+    voiceGender: 'female'
   },
   {
     id: 'akira_crimson',
@@ -99,16 +133,21 @@ export const FIGHTERS: FighterSkin[] = [
     badgeBg: '#881337',
     price: 240,
     vrmUrl: '/models/akira.vrm',
+    portraitUrl: '/assets/portraits/akira_crimson.png',
     auraHex: 0xff2a55,
-    rimHex: 0xfb923c
+    rimHex: 0xff8800,
+    variantTint: { outfitTint: 0xff7b89, hairTint: 0xff6b8b },
+    voicePitch: 1.04,
+    voiceRate: 1.04,
+    voiceGender: 'female'
   }
 ];
 
 export const ULTIMATES: SlapUltimate[] = [
-  { id: 'giga',   name: 'Solar Palm Overdrive',  desc: 'Blazing golden anime shockwave + seismic hitstop',       price: 0 },
-  { id: 'flurry', name: '100-Palm Meteor Rush',  desc: 'Rapid hyper-speed anime shockwaves into K.O. finish',   price: 120 },
-  { id: 'eraser', name: 'Crimson Dimension Cut', desc: 'Tears glowing crimson energy slashes across the stage', price: 160 },
-  { id: 'meteor', name: 'Skybreaker Impact',     desc: 'Massive Tekken orbit launch + chalk explosion',         price: 220 }
+  { id: 'giga',   name: 'Solar Palm Overdrive',  desc: 'Tekken slow-mo close-up + 360° solar orbit K.O.',       price: 0 },
+  { id: 'flurry', name: '100-Palm Meteor Rush',  desc: '5-hit hyper-speed left-right open-palm slap barrage!',   price: 120 },
+  { id: 'eraser', name: 'Crimson Dimension Cut', desc: 'Anime blitz-slap tearing 3 crimson ribbons across stage', price: 160 },
+  { id: 'meteor', name: 'Skybreaker Impact',     desc: 'Rising sky-launch uppercut slap + shockwave slam!',     price: 220 }
 ];
 
 export function getFighterById(id: string): FighterSkin {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import type { FighterPersonality } from '../data/fighters';
+import type { FighterPersonality, FighterVariantTint } from '../data/fighters';
 
 export type BoneMap = Partial<Record<string, [number, number, number]>>;
 
@@ -31,7 +31,69 @@ export function preloadVrmModel(url: string): void {
   void fetchVrmBuffer(url).catch(() => {});
 }
 
-export async function loadVrmModel(url: string): Promise<VRM> {
+/**
+ * Applies a crisp anime palette swap to clothing (`_CLOTH`) and hair (`_HAIR`) MToon materials
+ * while strictly preserving skin, face, eye, eyebrow, and mouth materials untouched.
+ */
+export function applyFighterVariantTint(vrm: VRM, variantTint?: FighterVariantTint): void {
+  if (!variantTint) return;
+  const outfitColor = variantTint.outfitTint !== undefined ? new THREE.Color(variantTint.outfitTint) : null;
+  const hairColor = variantTint.hairTint !== undefined ? new THREE.Color(variantTint.hairTint) : null;
+
+  const tintMat = (mat: THREE.Material, tint: THREE.Color, strength: number, emissiveBoost: number) => {
+    const m = mat as THREE.Material & {
+      color?: THREE.Color;
+      shadeColorFactor?: THREE.Color;
+      emissive?: THREE.Color;
+      emissiveIntensity?: number;
+      parametricRimColorFactor?: THREE.Color;
+    };
+    if (m.color && m.color.isColor) {
+      // Blend multiplied + tinted white so dark outfits still shift cleanly toward the variant hue
+      const mult = m.color.clone().multiply(tint);
+      m.color.lerp(mult, strength);
+    }
+    if (m.shadeColorFactor && m.shadeColorFactor.isColor) {
+      const shadeMult = m.shadeColorFactor.clone().multiply(tint);
+      m.shadeColorFactor.lerp(shadeMult, strength * 0.85);
+    }
+    if (m.emissive && m.emissive.isColor && emissiveBoost > 0) {
+      m.emissive.copy(tint).multiplyScalar(emissiveBoost);
+    }
+    if (m.parametricRimColorFactor && m.parametricRimColorFactor.isColor) {
+      m.parametricRimColorFactor.copy(tint);
+    }
+    mat.needsUpdate = true;
+  };
+
+  vrm.scene.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      const name = (mat.name || '').toLowerCase();
+      // Strict guard: NEVER alter skin, eyes, eyebrows, lashes, or mouth!
+      if (
+        name.includes('skin') ||
+        name.includes('face') ||
+        name.includes('eye') ||
+        name.includes('brow') ||
+        name.includes('mouth') ||
+        name.includes('body')
+      ) {
+        continue;
+      }
+      if (hairColor && name.includes('hair')) {
+        tintMat(mat, hairColor, 0.82, 0.08);
+      } else if (outfitColor && (name.includes('cloth') || name.includes('tops') || name.includes('bottoms') || name.includes('shoes'))) {
+        tintMat(mat, outfitColor, 0.88, 0.14);
+      }
+    }
+  });
+}
+
+export async function loadVrmModel(url: string, variantTint?: FighterVariantTint): Promise<VRM> {
   const buffer = await fetchVrmBuffer(url);
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -56,6 +118,9 @@ export async function loadVrmModel(url: string): Promise<VRM> {
             obj.frustumCulled = false;
           }
         });
+        if (variantTint) {
+          applyFighterVariantTint(vrm, variantTint);
+        }
         resolve(vrm);
       },
       (err) => reject(err)

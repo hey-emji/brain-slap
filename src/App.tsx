@@ -6,6 +6,7 @@ import { LockerModal } from './components/LockerModal';
 import { StoreModal } from './components/StoreModal';
 import { FIGHTERS, getFighterById } from './data/fighters';
 import { audioEngine } from './engine/audioEngine';
+import { voiceEngine } from './engine/voiceEngine';
 import { preloadVrmModel } from './engine/vrmPoses';
 import { preloadAnimationLibrary } from './engine/vrmRetargeter';
 import { exitNativeApp, useAndroidBackButton } from './hooks/useAndroidBackButton';
@@ -81,6 +82,7 @@ export const App: React.FC = () => {
   const handleToggleSound = () => {
     const next = !soundOn;
     audioEngine.enabled = next;
+    if (!next) voiceEngine.stop();
     setSoundOn(next);
     if (next) audioEngine.pop();
   };

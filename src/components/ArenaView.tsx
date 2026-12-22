@@ -319,6 +319,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         power: winRes.power,
         damage: dmg,
         isKO,
+        ultId: p1Wins
+          ? profileRef.current.ultId
+          : getUltimateById((options.opponentPeer?.ultId as never) ?? 'giga').id,
         ultName: p1Wins ? getUltimateById(profileRef.current.ultId).name : undefined,
         onImpact: () => {
           if (tier === 'MYTHIC' || isKO) {
@@ -575,6 +578,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         p1Fighter={playerFighter}
         p2Fighter={rivalMeta.fighter}
         p2Name={rivalMeta.name}
+        p1Hp={p1Hp}
+        p2Hp={p2Hp}
+        maxHp={MAX_HP}
         activeSlap={activeSlap}
         playIntro={phase === 'intro'}
         p1KO={p1Hp <= 0}
@@ -879,12 +885,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           {/* Center Fighter VS Splash */}
           <div className="relative z-10 flex flex-col items-center gap-4 my-auto">
             {/* P1 Card */}
-            <div className="w-full broadcast-plate chamfer-md border-l-4 border-l-cyan-400 p-4 flex items-center gap-3.5 intro-banner-left">
-              <div
-                className="w-14 h-14 chamfer-sm border-2 border-cyan-400 flex items-center justify-center font-display italic text-2xl text-white shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.4)]"
-                style={{ background: `linear-gradient(135deg, ${playerFighter.badgeBg}, #090d18)` }}
-              >
-                {playerFighter.name.slice(0, 2)}
+            <div className="w-full broadcast-plate chamfer-md border-l-4 border-l-cyan-400 p-3.5 flex items-center gap-3.5 intro-banner-left">
+              <div className="w-16 h-16 chamfer-sm border-2 border-cyan-400 overflow-hidden shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.4)]">
+                <img
+                  src={playerFighter.portraitUrl}
+                  alt={playerFighter.name}
+                  className="w-full h-full object-cover"
+                />
               </div>
               <div className="min-w-0">
                 <div className="text-[10px] font-bold tracking-[0.22em] text-cyan-300 uppercase">
@@ -907,7 +914,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             </div>
 
             {/* P2 Card */}
-            <div className="w-full broadcast-plate chamfer-md border-r-4 border-r-[#ff2a55] p-4 flex items-center justify-end gap-3.5 text-right intro-banner-right">
+            <div className="w-full broadcast-plate chamfer-md border-r-4 border-r-[#ff2a55] p-3.5 flex items-center justify-end gap-3.5 text-right intro-banner-right">
               <div className="min-w-0">
                 <div className="text-[10px] font-bold tracking-[0.22em] text-rose-400 uppercase">
                   DEFENDING RIVAL // P2
@@ -919,11 +926,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   {rivalMeta.fighter.title} — {rivalMeta.fighter.tagline}
                 </div>
               </div>
-              <div
-                className="w-14 h-14 chamfer-sm border-2 border-[#ff2a55] flex items-center justify-center font-display italic text-2xl text-white shrink-0 shadow-[0_0_20px_rgba(255,42,85,0.4)]"
-                style={{ background: `linear-gradient(135deg, ${rivalMeta.fighter.badgeBg}, #090d18)` }}
-              >
-                {rivalMeta.name.slice(0, 2)}
+              <div className="w-16 h-16 chamfer-sm border-2 border-[#ff2a55] overflow-hidden shrink-0 shadow-[0_0_20px_rgba(255,42,85,0.4)]">
+                <img
+                  src={rivalMeta.fighter.portraitUrl}
+                  alt={rivalMeta.name}
+                  className="w-full h-full object-cover"
+                />
               </div>
             </div>
           </div>
