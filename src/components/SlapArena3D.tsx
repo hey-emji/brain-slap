@@ -861,8 +861,8 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
           const isTekkenKO = ev.isKO;
           const ultId = rt.ultId;
 
-          // Attacker walks right up to 0.50m in front of defender so open palm physically touches face!
-          const strikeStandX = 0.12 * sign;
+          // Attacker walks right up to 0.42m in front of defender so open palm hits cheek with a natural bent elbow!
+          const strikeStandX = 0.2 * sign;
           const defenderBaseX = 0.62 * sign;
 
           (handOrb.material as THREE.MeshBasicMaterial).color.setHex(attackerSkin.auraHex);

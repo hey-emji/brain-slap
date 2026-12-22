@@ -19,6 +19,7 @@ export interface PlayerProfile {
   dailyStreak: number;
   lastDailyDate: string | null;
   discoveredWords: DiscoveredWord[];
+  hasSeenOnboarding?: boolean;
 }
 
 const STORAGE_KEY = 'brain_slap_profile_v1';
@@ -44,7 +45,8 @@ export const DEFAULT_PROFILE: PlayerProfile = {
   adFree: false,
   dailyStreak: 0,
   lastDailyDate: null,
-  discoveredWords: []
+  discoveredWords: [],
+  hasSeenOnboarding: false
 };
 
 function migrateFighterId(id: string): string {

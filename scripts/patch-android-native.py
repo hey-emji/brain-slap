@@ -15,15 +15,32 @@ from PIL import Image
 
 BUILD_NUM = int(os.environ.get("BUILD_NUM", "1"))
 
-# 1. Bump versionCode & versionName so Android treats every build as an in-place update
+# 1. Bump versionCode & versionName AND explicitly lock debug signing to committed keystore
 gradle_path = "android/app/build.gradle"
 with open(gradle_path, "r", encoding="utf-8") as f:
     txt = f.read()
 txt = re.sub(r"versionCode\s+\d+", f"versionCode {BUILD_NUM}", txt)
 txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "0.1.{BUILD_NUM}"', txt)
+
+signing_block = """    signingConfigs {
+        debug {
+            storeFile file("../../android-signing/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }"""
+
+if "signingConfigs" not in txt:
+    txt = txt.replace("    buildTypes {", signing_block, 1)
+
 with open(gradle_path, "w", encoding="utf-8") as f:
     f.write(txt)
-print(f"[patch-android] versionCode={BUILD_NUM}, versionName=0.1.{BUILD_NUM}")
+print(f"[patch-android] versionCode={BUILD_NUM}, versionName=0.1.{BUILD_NUM}, locked debug signingConfig")
 
 # 2. Patch MainActivity.java for sticky immersive fullscreen + keyboard IME-safe resize
 main_activity_path = "android/app/src/main/java/com/brainslap/app/MainActivity.java"

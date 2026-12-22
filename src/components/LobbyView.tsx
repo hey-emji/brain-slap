@@ -46,6 +46,7 @@ interface LobbyViewProps {
   onOpenLocker: () => void;
   onOpenDex: () => void;
   onOpenStore: () => void;
+  onOpenGuide: () => void;
   onStartDuel: (opts: StartDuelOptions) => void;
 }
 
@@ -65,13 +66,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onOpenLocker,
   onOpenDex,
   onOpenStore,
+  onOpenGuide,
   onStartDuel
 }) => {
   const fighter = getFighterById(profile.fighterId);
   const [emote, setEmote] = useState<LobbyEmoteEvent | null>(null);
-  const [emoteBanner, setEmoteBanner] = useState<{ label: string; line: string } | null>(null);
   const lastEmoteIdxRef = useRef(-1);
-  const emoteTimerRef = useRef<number | null>(null);
 
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [friendCode, setFriendCode] = useState(() => generateFriendCode());
@@ -105,7 +105,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   useEffect(() => {
     return () => {
-      if (emoteTimerRef.current) window.clearTimeout(emoteTimerRef.current);
       if (!handedOffRef.current && handleRef.current) {
         handleRef.current.leave();
       }
@@ -113,7 +112,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   }, []);
 
   const handleHeroTap = () => {
-    // Pick a random non-repeating personality animation!
+    // Pick a random non-repeating full-body mocap animation + personalized voice line!
     let idx = Math.floor(Math.random() * LOBBY_EMOTES.length);
     if (idx === lastEmoteIdxRef.current) {
       idx = (idx + 1) % LOBBY_EMOTES.length;
@@ -124,10 +123,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     audioEngine.emote(chosen.kind);
     voiceEngine.speakEmote(fighter, chosen.kind);
     setEmote({ id: Date.now(), kind: chosen.kind });
-    setEmoteBanner({ label: chosen.label, line: chosen.line });
-
-    if (emoteTimerRef.current) window.clearTimeout(emoteTimerRef.current);
-    emoteTimerRef.current = window.setTimeout(() => setEmoteBanner(null), 1650);
   };
 
   const handleConnectLiveRoom = (isHost: boolean) => {
@@ -261,6 +256,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={onOpenGuide}
+            className="broadcast-plate chamfer-sm w-9 h-9 flex items-center justify-center text-amber-300 font-display italic text-sm cursor-pointer hover:border-amber-400/70"
+            aria-label="How to Play"
+            title="How to Play"
+          >
+            ?
+          </button>
+          <button
+            type="button"
             onClick={onToggleSound}
             className="broadcast-plate chamfer-sm w-9 h-9 flex items-center justify-center text-cyan-300 cursor-pointer hover:border-cyan-400/70"
             aria-label="Toggle Sound"
@@ -322,19 +326,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </button>
         </div>
 
-        {/* Unobstructed Full-Bleed 60fps 3D Anime Fighter */}
+        {/* Unobstructed Full-Bleed 60fps 3D Anime Fighter (Zero top subtitle overlay!) */}
         <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-end">
-          {emoteBanner && (
-            <div className="absolute top-1 z-30 slam-in broadcast-plate-gold chamfer-sm px-3.5 py-1.5 text-center pointer-events-none">
-              <div className="font-display italic text-xs tracking-wider text-amber-300 leading-none">
-                {emoteBanner.label}
-              </div>
-              <div className="text-[11px] font-semibold text-white mt-0.5">
-                &ldquo;{emoteBanner.line}&rdquo;
-              </div>
-            </div>
-          )}
-
           <div className="w-full flex-1 min-h-0">
             <LobbyHero3D fighter={fighter} emote={emote} onTap={handleHeroTap} />
           </div>

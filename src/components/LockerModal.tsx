@@ -18,15 +18,6 @@ interface LockerModalProps {
   onClose: () => void;
 }
 
-const FIGHTER_STATS: Record<string, { power: number; speed: number; style: string }> = {
-  ryo:           { power: 86, speed: 80, style: 'Heavy Forehand' },
-  kira:          { power: 78, speed: 95, style: 'Lightning Backhand' },
-  akira:         { power: 90, speed: 84, style: 'Spinning Tornado' },
-  ryo_blaze:     { power: 92, speed: 86, style: 'Frost Counter-Slap' },
-  kira_nova:     { power: 84, speed: 98, style: 'Starlight Flurry' },
-  akira_crimson: { power: 98, speed: 90, style: 'Crimson Overdrive' },
-};
-
 export const LockerModal: React.FC<LockerModalProps> = ({
   profile,
   onUpdateProfile,
@@ -35,7 +26,7 @@ export const LockerModal: React.FC<LockerModalProps> = ({
   const [previewId, setPreviewId] = useState<string>(profile.fighterId);
   const previewFighter: FighterSkin = getFighterById(previewId);
   const equippedUlt = getUltimateById(profile.ultId);
-  const stats = FIGHTER_STATS[previewFighter.id] ?? FIGHTER_STATS.ryo;
+  const sheet = previewFighter.profile;
 
   const isPreviewOwned = profile.ownedFighters.includes(previewFighter.id);
   const isPreviewEquipped = profile.fighterId === previewFighter.id;
@@ -63,7 +54,6 @@ export const LockerModal: React.FC<LockerModalProps> = ({
     audioEngine.pop();
     setPreviewId(f.id);
     voiceEngine.speakIntro(f);
-    // If already owned, equip immediately on tap for snappy UX
     if (profile.ownedFighters.includes(f.id)) {
       onUpdateProfile((prev) => ({ ...prev, fighterId: f.id }));
     }
@@ -102,9 +92,9 @@ export const LockerModal: React.FC<LockerModalProps> = ({
           </span>
         </div>
 
-        {/* CHARACTER PROFILE PREVIEW CARD (Moved clutter from Home into here!) */}
+        {/* CHARACTER PERSONALITY SHEET CARD */}
         <div className="bg-slate-950/90 border-2 border-amber-400/45 chamfer-sm p-3 space-y-2.5">
-          <div className="flex items-center gap-3">
+          <div className="flex items-start gap-3">
             <div
               className="w-20 h-20 chamfer-sm overflow-hidden border-2 shrink-0"
               style={{ borderColor: previewFighter.accent }}
@@ -132,32 +122,48 @@ export const LockerModal: React.FC<LockerModalProps> = ({
                 </button>
               </div>
               <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: previewFighter.accent }}>
-                {previewFighter.title} · {stats.style}
+                {sheet.archetype} · {sheet.slapStyle}
               </div>
-              <p className="text-[11px] text-slate-300 leading-snug">
-                &ldquo;{previewFighter.tagline}&rdquo;
-              </p>
+              <div className="text-[10px] text-slate-400 font-semibold">
+                Voice: <span className="text-slate-200">{sheet.voiceTone}</span>
+              </div>
 
-              {/* Compact Power / Speed bars */}
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
-                <div>
-                  <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase">
-                    <span>Power</span>
-                    <span className="text-amber-300">{stats.power}</span>
-                  </div>
-                  <div className="h-1.5 bg-slate-800 overflow-hidden mt-0.5">
-                    <div className="h-full bg-amber-400" style={{ width: `${stats.power}%` }} />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase">
-                    <span>Speed</span>
-                    <span className="text-cyan-300">{stats.speed}</span>
-                  </div>
-                  <div className="h-1.5 bg-slate-800 overflow-hidden mt-0.5">
-                    <div className="h-full bg-cyan-400" style={{ width: `${stats.speed}%` }} />
-                  </div>
-                </div>
+              {/* Personality Trait Chips */}
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {sheet.traits.map((trait) => (
+                  <span
+                    key={trait}
+                    className="px-1.5 py-0.5 bg-white/8 border border-white/15 text-[9px] font-bold uppercase tracking-wider text-slate-200"
+                  >
+                    {trait}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-300 leading-snug">
+            {sheet.bio}
+          </p>
+
+          {/* Power / Speed bars */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase">
+                <span>Slap Power</span>
+                <span className="text-amber-300">{sheet.power}</span>
+              </div>
+              <div className="h-1.5 bg-slate-800 overflow-hidden mt-0.5">
+                <div className="h-full bg-amber-400" style={{ width: `${sheet.power}%` }} />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase">
+                <span>Hand Speed</span>
+                <span className="text-cyan-300">{sheet.speed}</span>
+              </div>
+              <div className="h-1.5 bg-slate-800 overflow-hidden mt-0.5">
+                <div className="h-full bg-cyan-400" style={{ width: `${sheet.speed}%` }} />
               </div>
             </div>
           </div>

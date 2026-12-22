@@ -1,4 +1,4 @@
-import type { FighterPersonality, FighterSkin, UltimateId } from '../data/fighters';
+import type { FighterSkin, UltimateId } from '../data/fighters';
 import { audioEngine } from './audioEngine';
 
 export type GruntKind = 'kiai' | 'ult' | 'hurt' | 'smug' | 'dizzy' | 'ko' | 'chalk';
@@ -20,44 +20,60 @@ export type VoiceClipKey =
   | 'react_stagger'
   | 'react_ko';
 
-export const REACTION_DISPLAY_LINES: Record<FighterPersonality, Record<ReactionType, string>> = {
+export const REACTION_DISPLAY_LINES: Record<string, Record<ReactionType, string>> = {
   ryo: {
-    brush: 'Was that a breeze?',
-    taunt: 'Hit harder! Not even close!',
-    stung: 'Ow! Hey, watch the face!',
-    dizzy: 'Whoa, everything is spinning!',
-    stagger: 'No way! What power!',
-    ko: 'Impossible! What a slap!',
+    brush: 'Weak form. Barely felt it.',
+    taunt: 'Put your weight into it!',
+    stung: 'Hmph... solid strike.',
+    dizzy: 'Whoa... my balance is slipping!',
+    stagger: 'Stronger than I expected!',
+    ko: 'Well struck... you win this round.',
   },
   kira: {
-    brush: 'Hehe, that tickled!',
-    taunt: 'Is that all? Hit harder!',
-    stung: 'Ouch! Hey, that stings!',
-    dizzy: "Whoa, I'm seeing stars!",
-    stagger: 'No way! That was huge!',
-    ko: "No way! I'm out!",
+    brush: 'Hehe, did that tickle?!',
+    taunt: 'Hit way harder than that!',
+    stung: 'Ow! Hey, no fair, that stings!',
+    dizzy: 'Whoa! Stars everywhere!',
+    stagger: 'Whoa, no way! That was huge!',
+    ko: 'Nooo! Okay, you got me!',
   },
   akira: {
-    brush: 'Barely felt it.',
-    taunt: 'Not even close! My turn!',
-    stung: 'Ugh! Watch the face!',
-    dizzy: 'Whoa, hold on—my head!',
-    stagger: 'Gah! How strong is that?!',
-    ko: 'Impossible! Down for the count!',
+    brush: 'Seriously? Was that a breeze?',
+    taunt: 'Hit me like you mean it!',
+    stung: 'Ugh! Hey, watch the face!',
+    dizzy: 'Whoa—why is the floor moving?!',
+    stagger: 'Gah! Not bad at all!',
+    ko: "Tch... next time you're mine!",
+  },
+  ryo_blaze: {
+    brush: 'Predictable. Barely a scratch.',
+    taunt: 'Maximum output? Try harder.',
+    stung: 'Hmph. An unexpected variable.',
+    dizzy: 'Miscalculated... equilibrium lost!',
+    stagger: 'Fascinating... formidable force!',
+    ko: 'Checkmate... brilliantly played.',
+  },
+  kira_nova: {
+    brush: 'Darling, barely ruffled my hair!',
+    taunt: 'Give the crowd a real show!',
+    stung: 'Ouch! Watch the makeup!',
+    dizzy: 'Whoa! Cue the spinning lights!',
+    stagger: 'Oh my stars—what a plot twist!',
+    ko: 'Exit stage left... what a finale!',
+  },
+  akira_crimson: {
+    brush: 'Pathetic. Tickling the throne?',
+    taunt: 'Strike with everything you have!',
+    stung: 'How dare you scratch a champion!',
+    dizzy: 'Impossible... my crown is spinning!',
+    stagger: 'Gah! What monstrous power?!',
+    ko: 'Unbelievable... the throne fell!',
   },
 };
 
-function getVariantRate(fighter: FighterSkin): number {
-  if (fighter.id === 'ryo_blaze') return 0.94;
-  if (fighter.id === 'kira_nova') return 1.07;
-  if (fighter.id === 'akira_crimson') return 0.95;
-  return 1.0;
-}
-
 /**
- * Android-native Voiceover Engine powered by pre-bundled neural MP3 clips decoded into
- * Web Audio AudioBuffers (100% offline, works on every Android WebView without broken
- * window.speechSynthesis!), layered with zero-latency formant vocal grunts.
+ * Android-native Voiceover Engine backed by 84 personalized neural MP3 clips
+ * (6 distinct voice actors with bespoke character scripts in public/assets/voices/<fighterId>/*.mp3).
  */
 class VoiceEngine {
   private ctx: AudioContext | null = null;
@@ -88,8 +104,8 @@ class VoiceEngine {
     return this.ctx;
   }
 
-  private loadClip(personality: FighterPersonality, key: VoiceClipKey): Promise<AudioBuffer | null> {
-    const url = `/assets/voices/${personality}/${key}.mp3`;
+  private loadClip(fighterId: string, key: VoiceClipKey): Promise<AudioBuffer | null> {
+    const url = `/assets/voices/${fighterId}/${key}.mp3`;
     const existing = this.bufferCache.get(url);
     if (existing) return existing;
 
@@ -121,7 +137,7 @@ class VoiceEngine {
       'react_ko',
     ];
     for (const k of keys) {
-      void this.loadClip(fighter.personality, k);
+      void this.loadClip(fighter.id, k);
     }
   }
 
@@ -146,7 +162,7 @@ class VoiceEngine {
     const ctx = this.ensureAudio();
     if (!ctx) return;
 
-    void this.loadClip(fighter.personality, key).then((buf) => {
+    void this.loadClip(fighter.id, key).then((buf) => {
       if (!buf || !audioEngine.enabled) return;
       const c = this.ensureAudio();
       if (!c) return;
@@ -155,10 +171,9 @@ class VoiceEngine {
       }
       const src = c.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = getVariantRate(fighter);
 
       const gain = c.createGain();
-      gain.gain.value = opts?.volume ?? 1.15;
+      gain.gain.value = opts?.volume ?? 1.2;
 
       src.connect(gain);
       gain.connect(c.destination);
@@ -170,44 +185,36 @@ class VoiceEngine {
     });
   }
 
-  /** Instant formant vocal accent grunt (great for multi-hit flurries & immediate impact punch) */
+  /** Instant vocal accent grunt for multi-hit flurries */
   public playGrunt(kind: GruntKind, fighter: FighterSkin): void {
     const ctx = this.ensureAudio();
     if (!ctx) return;
-
     const now = ctx.currentTime;
     const isFem = fighter.voiceGender === 'female';
-    const baseF0 = (isFem ? 245 : 132) * (0.7 + fighter.voicePitch * 0.3);
+    const baseF0 = (isFem ? 240 : 130) * (0.7 + fighter.voicePitch * 0.3);
 
-    const configs: Record<
-      GruntKind,
-      { dur: number; f0Start: number; f0End: number; f1: number; f2: number; vol: number }
-    > = {
-      kiai:  { dur: 0.14, f0Start: baseF0 * 1.35, f0End: baseF0 * 0.92, f1: 760, f2: 1450, vol: 0.16 },
-      ult:   { dur: 0.28, f0Start: baseF0 * 1.5,  f0End: baseF0 * 1.1,  f1: 820, f2: 1580, vol: 0.18 },
-      hurt:  { dur: 0.18, f0Start: baseF0 * 1.22, f0End: baseF0 * 0.65, f1: 580, f2: 1120, vol: 0.18 },
-      smug:  { dur: 0.11, f0Start: baseF0 * 1.05, f0End: baseF0 * 0.88, f1: 520, f2: 1700, vol: 0.12 },
-      dizzy: { dur: 0.24, f0Start: baseF0 * 1.15, f0End: baseF0 * 0.72, f1: 480, f2: 1020, vol: 0.14 },
-      ko:    { dur: 0.36, f0Start: baseF0 * 1.4,  f0End: baseF0 * 0.5,  f1: 700, f2: 1180, vol: 0.18 },
-      chalk: { dur: 0.09, f0Start: baseF0 * 0.95, f0End: baseF0 * 0.78, f1: 450, f2: 1080, vol: 0.1 },
+    const configs: Record<GruntKind, { dur: number; f0Start: number; f0End: number; f1: number; vol: number }> = {
+      kiai:  { dur: 0.14, f0Start: baseF0 * 1.32, f0End: baseF0 * 0.92, f1: 760, vol: 0.14 },
+      ult:   { dur: 0.25, f0Start: baseF0 * 1.48, f0End: baseF0 * 1.1,  f1: 820, vol: 0.16 },
+      hurt:  { dur: 0.18, f0Start: baseF0 * 1.2,  f0End: baseF0 * 0.65, f1: 580, vol: 0.16 },
+      smug:  { dur: 0.1,  f0Start: baseF0 * 1.04, f0End: baseF0 * 0.88, f1: 520, vol: 0.1 },
+      dizzy: { dur: 0.22, f0Start: baseF0 * 1.14, f0End: baseF0 * 0.72, f1: 480, vol: 0.12 },
+      ko:    { dur: 0.34, f0Start: baseF0 * 1.38, f0End: baseF0 * 0.5,  f1: 700, vol: 0.16 },
+      chalk: { dur: 0.08, f0Start: baseF0 * 0.94, f0End: baseF0 * 0.78, f1: 450, vol: 0.09 },
     };
-
     const cfg = configs[kind];
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(cfg.f0Start, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(40, cfg.f0End), now + cfg.dur);
-
     const f1 = ctx.createBiquadFilter();
     f1.type = 'bandpass';
     f1.frequency.setValueAtTime(isFem ? cfg.f1 * 1.15 : cfg.f1, now);
     f1.Q.value = 4.2;
-
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.001, now);
     env.gain.linearRampToValueAtTime(cfg.vol, now + 0.02);
     env.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
-
     osc.connect(f1);
     f1.connect(env);
     env.connect(ctx.destination);
@@ -216,11 +223,11 @@ class VoiceEngine {
   }
 
   public speakIntro(fighter: FighterSkin): void {
-    this.playClip(fighter, 'intro', { interrupt: true, volume: 1.2 });
+    this.playClip(fighter, 'intro', { interrupt: true, volume: 1.22 });
   }
 
   public speakPrep(fighter: FighterSkin): void {
-    this.playClip(fighter, 'prep', { interrupt: true, volume: 1.15 });
+    this.playClip(fighter, 'prep', { interrupt: true, volume: 1.18 });
   }
 
   public speakSlap(fighter: FighterSkin, isHeavy: boolean): void {
@@ -247,7 +254,8 @@ class VoiceEngine {
       ko: 'react_ko',
     };
     this.playClip(fighter, map[reaction], { interrupt: true, volume: 1.25 });
-    return REACTION_DISPLAY_LINES[fighter.personality][reaction];
+    const lines = REACTION_DISPLAY_LINES[fighter.id] ?? REACTION_DISPLAY_LINES.ryo;
+    return lines[reaction];
   }
 
   public speakEmote(fighter: FighterSkin, kind: 'chalk' | 'taunt' | 'combo' | 'victory' | 'stretch'): void {
@@ -256,9 +264,9 @@ class VoiceEngine {
       taunt: 'intro',
       combo: 'slap_heavy',
       victory: 'react_brush',
-      stretch: 'prep',
+      stretch: 'react_taunt',
     };
-    this.playClip(fighter, map[kind], { interrupt: true, volume: 1.15 });
+    this.playClip(fighter, map[kind], { interrupt: true, volume: 1.2 });
   }
 }
 

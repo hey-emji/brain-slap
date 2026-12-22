@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaView } from './components/ArenaView';
+import { BootIntroOverlay } from './components/BootIntroOverlay';
 import { DiscoveryDexModal } from './components/DiscoveryDexModal';
 import { LobbyView, type StartDuelOptions } from './components/LobbyView';
 import { LockerModal } from './components/LockerModal';
@@ -16,11 +17,11 @@ import { loadProfile, saveProfile, type PlayerProfile } from './services/storage
 export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [soundOn, setSoundOn] = useState(true);
+  const [bootState, setBootState] = useState<'boot' | 'guide' | 'done'>('boot');
   const [duelOptions, setDuelOptions] = useState<StartDuelOptions | null>(null);
   const [activeModal, setActiveModal] = useState<'none' | 'locker' | 'dex' | 'store'>('none');
   const [exitToastVisible, setExitToastVisible] = useState(false);
 
-  // Refs for child screen back-button interception (Room modal in Lobby, Leave confirmation in Arena)
   const lobbyBackInterceptorRef = useRef<(() => boolean) | null>(null);
   const arenaBackInterceptorRef = useRef<(() => boolean) | null>(null);
   const lastBackPressRef = useRef<number>(0);
@@ -28,11 +29,12 @@ export const App: React.FC = () => {
 
   const viewport = useViewportMetrics();
 
-  // Preload player's 3D VRM model + rival model + shared CC0 mocap library right on boot
+  // Preload 3D VRM models + shared CC0 mocap library right behind the HEY EMJI boot splash!
   useEffect(() => {
     preloadAnimationLibrary();
     const active = getFighterById(profile.fighterId);
     preloadVrmModel(active.vrmUrl);
+    voiceEngine.preloadFighter(active);
     const other = FIGHTERS.find((f) => f.vrmUrl !== active.vrmUrl);
     if (other) preloadVrmModel(other.vrmUrl);
   }, [profile.fighterId]);
@@ -42,14 +44,18 @@ export const App: React.FC = () => {
   }, [profile]);
 
   const handleBackAction = useCallback(() => {
-    // 1. Close top-level modal first
+    if (bootState === 'guide') {
+      audioEngine.back();
+      setBootState('done');
+      return;
+    }
+
     if (activeModal !== 'none') {
       audioEngine.pop();
       setActiveModal('none');
       return;
     }
 
-    // 2. If inside a Duel, delegate to ArenaView (shows Leave Match confirm modal instead of exiting!)
     if (duelOptions) {
       if (arenaBackInterceptorRef.current?.()) {
         return;
@@ -58,12 +64,10 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 3. If Lobby has an inner modal open (Live Room / Friend Code), close it
     if (lobbyBackInterceptorRef.current?.()) {
       return;
     }
 
-    // 4. On Lobby Home: require double-press within 2.2s to exit so accidental taps never close the game!
     const now = Date.now();
     if (now - lastBackPressRef.current < 2200) {
       void exitNativeApp();
@@ -75,7 +79,7 @@ export const App: React.FC = () => {
     exitToastTimerRef.current = window.setTimeout(() => {
       setExitToastVisible(false);
     }, 2200);
-  }, [activeModal, duelOptions]);
+  }, [activeModal, bootState, duelOptions]);
 
   useAndroidBackButton(handleBackAction);
 
@@ -91,12 +95,18 @@ export const App: React.FC = () => {
     setProfile((prev) => updater(prev));
   };
 
+  const handleBootFinish = useCallback((completedOnboarding: boolean) => {
+    if (completedOnboarding) {
+      setProfile((prev) => ({ ...prev, hasSeenOnboarding: true }));
+    }
+    setBootState('done');
+  }, []);
+
   return (
     <div
       className="fixed inset-x-0 top-0 w-full bg-[#050811] flex justify-center overflow-hidden"
       style={{ height: `${viewport.height}px` }}
     >
-      {/* Full-bleed mobile viewport shell (edge-to-edge on phone, crisp 9:16 max-w-md on desktop) */}
       <div className="relative w-full max-w-[460px] h-full overflow-hidden shadow-2xl bg-[#070b14]">
         {duelOptions ? (
           <ArenaView
@@ -136,6 +146,10 @@ export const App: React.FC = () => {
               audioEngine.pop();
               setActiveModal('store');
             }}
+            onOpenGuide={() => {
+              audioEngine.pop();
+              setBootState('guide');
+            }}
             onStartDuel={(opts) => {
               audioEngine.pop();
               setDuelOptions(opts);
@@ -163,7 +177,14 @@ export const App: React.FC = () => {
           />
         )}
 
-        {/* Double-tap Back to Exit guard toast */}
+        {bootState !== 'done' && (
+          <BootIntroOverlay
+            showOnboardingAfter={!profile.hasSeenOnboarding}
+            startAtOnboarding={bootState === 'guide'}
+            onFinish={handleBootFinish}
+          />
+        )}
+
         {exitToastVisible && (
           <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] pointer-events-none slam-in">
             <div className="glass-hud px-4 py-2 rounded-full border-amber-400/60 text-xs font-black tracking-wide text-amber-200 whitespace-nowrap shadow-xl">

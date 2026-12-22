@@ -199,9 +199,9 @@ export function solveTwoBoneArmIK(
   if (rawDist < 0.001) return;
   _vU.divideScalar(rawDist);
 
-  // Clamp within anatomical reach (leave 2% natural micro-bend so elbows never hyper-extend stiffly!)
-  const minD = Math.abs(L1 - L2) + 0.04;
-  const maxD = (L1 + L2) * 0.975;
+  // Clamp within anatomical reach (keep 11% organic elbow bend so arms NEVER lock stiffly like a board!)
+  const minD = Math.abs(L1 - L2) + 0.05;
+  const maxD = (L1 + L2) * 0.89;
   const d = THREE.MathUtils.clamp(rawDist, minD, maxD);
 
   // Law of cosines for exact elbow bend angle
@@ -480,22 +480,24 @@ export function applyContactSlapIK(
   const side: 'right' | 'left' = isLeft ? 'left' : 'right';
   const s = isLeft ? -1 : 1;
 
-  // Natural athletic torso rotation (winds back -> snaps through impact!)
+  // Full-body athletic kinetic chain: hips -> spine -> chest -> clavicle shoulder!
   const coilYaw =
     style === 'backhand'
-      ? 0.42
+      ? 0.44
       : style === 'flick'
-      ? -0.22
+      ? -0.24
       : style === 'windmill'
-      ? -0.62
-      : -0.45;
-  const followYaw = style === 'backhand' ? -0.44 : style === 'flick' ? 0.24 : 0.48;
+      ? -0.66
+      : -0.48;
+  const followYaw = style === 'backhand' ? -0.48 : style === 'flick' ? 0.26 : 0.54;
   const curTorsoY = THREE.MathUtils.lerp(coilYaw * windK, followYaw, strikeK) * s;
 
-  addBoneEulerOffset(vrm, 'spine', style === 'rising' ? 0.16 * windK - 0.14 * strikeK : 0.06 * strikeK, curTorsoY * 0.45, 0, w);
-  addBoneEulerOffset(vrm, 'chest', style === 'rising' ? 0.12 * windK - 0.12 * strikeK : 0.05 * strikeK, curTorsoY * 0.55, 0, w);
+  addBoneEulerOffset(vrm, 'hips', 0.04 * strikeK, curTorsoY * 0.28, 0, w * 0.85);
+  addBoneEulerOffset(vrm, 'spine', style === 'rising' ? 0.16 * windK - 0.14 * strikeK : 0.08 * strikeK, curTorsoY * 0.4, 0, w);
+  addBoneEulerOffset(vrm, 'chest', style === 'rising' ? 0.12 * windK - 0.12 * strikeK : 0.06 * strikeK, curTorsoY * 0.5, 0, w);
+  addBoneEulerOffset(vrm, isLeft ? 'leftShoulder' : 'rightShoulder', 0, curTorsoY * 0.26, 0, w * 0.8);
   // Eyes stay locked onto rival's cheek!
-  addBoneEulerOffset(vrm, 'head', -0.04, -curTorsoY * 0.72, 0, w * 0.85);
+  addBoneEulerOffset(vrm, 'head', -0.04, -curTorsoY * 0.78, 0, w * 0.85);
 
   const { forward, right, up, chestPos } = getVrmBasis(vrm);
 
