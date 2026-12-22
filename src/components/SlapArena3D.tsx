@@ -1,39 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import type { VRM } from '@pixiv/three-vrm';
-import type { FighterSkin } from '../data/fighters';
+import type { FighterPersonality, FighterSkin } from '../data/fighters';
 import type { RarityTier } from '../engine/answerValidator';
 import { audioEngine } from '../engine/audioEngine';
 import { STAGE_BG_URL } from '../engine/spriteLoader';
+import { VrmAnimator } from '../engine/VrmAnimator';
 import {
-  applyInterpolatedPose,
-  applyPersonalityIdle,
   buildSlapPodium,
   disposeVrm,
   easeInOutCubic,
-  easeInQuart,
   easeOutCubic,
   lerpNum,
   loadVrmModel,
-  POSE_AIRBORNE_KO,
-  POSE_CHALK_CLAP_OPEN,
-  POSE_CHALK_CLAP_SHUT,
-  POSE_CHALK_DIP,
-  POSE_DEFEND_NERVOUS,
-  POSE_DEFEND_READY,
-  POSE_HIT_HEAVY,
-  POSE_HIT_LIGHT,
-  POSE_KO_DOWN,
-  POSE_MEASURE,
-  POSE_MEASURE_TAP,
-  POSE_SLAP_FOLLOW,
-  POSE_STANDOFF,
-  POSE_TAUNT_BECKON,
-  POSE_VICTORY,
-  POSE_WINDUP_HEAVY,
-  POSE_WINDUP_LIGHT,
   setVrmExpression,
 } from '../engine/vrmPoses';
+import {
+  createContactShadow,
+  loadSharedAnimationLibrary,
+  type GameClipName,
+} from '../engine/vrmRetargeter';
 
 export interface SlapSequenceEvent {
   id: number;
@@ -64,6 +49,7 @@ interface SlapArena3DProps {
 interface ActiveAnimRuntime {
   event: SlapSequenceEvent;
   elapsed: number;
+  stage: number;
   chalkDipFired: boolean;
   chalkClapFired: boolean;
   chargeFired: boolean;
@@ -71,6 +57,13 @@ interface ActiveAnimRuntime {
   impactFired: boolean;
   completed: boolean;
   duration: number;
+  // Real physics knockback body state for defender (velocity + gravity + floor friction!)
+  defX: number;
+  defY: number;
+  defZ: number;
+  defVx: number;
+  defVy: number;
+  defVz: number;
 }
 
 interface IntroRuntime {
@@ -89,6 +82,12 @@ const TIER_CALLOUT: Record<RarityTier, { title: string; color: string; stroke: s
   EPIC:     { title: 'EPIC SLAP!!',    color: '#ff9d00', stroke: '#7c2d12' },
   MYTHIC:   { title: 'MYTHIC K.O.!!',  color: '#ffe53b', stroke: '#991b1b' },
 };
+
+function getArenaIdleClip(p: FighterPersonality): GameClipName {
+  if (p === 'ryo') return 'Sword_Idle';
+  if (p === 'kira') return 'Idle_Talking_Loop';
+  return 'Spell_Simple_Idle_Loop';
+}
 
 export const SlapArena3D: React.FC<SlapArena3DProps> = ({
   p1Fighter,
@@ -124,7 +123,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
   const stateRef = useRef({ p1KO, p2KO, isKeyboardOpen, playIntro });
   stateRef.current = { p1KO, p2KO, isKeyboardOpen, playIntro };
 
-  // Start / skip cinematic 3D fighter intro
   useEffect(() => {
     if (playIntro) {
       introRef.current = {
@@ -140,7 +138,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     }
   }, [playIntro]);
 
-  // Trigger a new slap animation sequence (with Pre-Slap Chalk Powder Ritual!)
   useEffect(() => {
     if (!activeSlap) {
       animRef.current = null;
@@ -149,12 +146,12 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       return;
     }
     const isHeavy = activeSlap.tier === 'MYTHIC' || activeSlap.tier === 'EPIC' || activeSlap.isKO;
-    // Chalk ritual adds ~0.78s of pure Power Slap hype before Measure -> Windup -> Impact!
-    const duration =
-      activeSlap.attacker === 'clash' ? 2.1 : isHeavy ? 4.25 : 2.95;
+    const sign = activeSlap.attacker === 'p1' ? 1 : -1;
+    const duration = activeSlap.attacker === 'clash' ? 2.0 : isHeavy ? 3.85 : 2.75;
     animRef.current = {
       event: activeSlap,
       elapsed: 0,
+      stage: 0,
       chalkDipFired: false,
       chalkClapFired: false,
       chargeFired: false,
@@ -162,6 +159,12 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       impactFired: false,
       completed: false,
       duration,
+      defX: 0.62 * sign,
+      defY: 0,
+      defZ: 0,
+      defVx: 0,
+      defVy: 0,
+      defVz: 0,
     };
   }, [activeSlap]);
 
@@ -171,8 +174,8 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
 
     let disposed = false;
     let rafId = 0;
-    let p1Vrm: VRM | null = null;
-    let p2Vrm: VRM | null = null;
+    let p1Anim: VrmAnimator | null = null;
+    let p2Anim: VrmAnimator | null = null;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(
@@ -191,7 +194,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Official Pixiv MToon setting: crisp anime skin & eyes without washed-out highlights!
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = true;
     mount.appendChild(renderer.domElement);
@@ -213,7 +215,7 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     rimRight.position.set(3.5, 2.4, -2.0);
     scene.add(rimRight);
 
-    // Arena ring floor & Championship Slap Podium
+    // Arena floor & Championship Slap Podium
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(3.2, 3.4, 0.08, 48),
       new THREE.MeshStandardMaterial({
@@ -247,7 +249,12 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     const podium = buildSlapPodium();
     scene.add(podium);
 
-    // 3D VFX: Hand Charge Aura, Shockwave Rings, Chalk Dust Puffs (both pre-slap clap & cheek explosion!), Sparks
+    // Real soft contact shadows directly under P1 & P2 boots (instantly grounds characters!)
+    const p1Shadow = createContactShadow(0.42);
+    const p2Shadow = createContactShadow(0.42);
+    scene.add(p1Shadow, p2Shadow);
+
+    // 3D VFX: Hand Charge Aura, Shockwave Rings, Pre-Slap Chalk Puff, Cheek Impact Chalk Cloud, Sparks
     const chargeGroup = new THREE.Group();
     const handOrb = new THREE.Mesh(
       new THREE.SphereGeometry(0.09, 16, 16),
@@ -320,17 +327,8 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     shockGroup.visible = false;
     scene.add(shockGroup);
 
-    // Pre-slap chalk clap dust puffs (pure white powder burst over the bowl!)
-    const preChalkPuffs: Array<{
-      mesh: THREE.Mesh;
-      mat: THREE.MeshBasicMaterial;
-      vx: number;
-      vy: number;
-      vz: number;
-      scale0: number;
-    }> = [];
     const puffGeo = new THREE.SphereGeometry(0.05, 10, 10);
-    for (let i = 0; i < 14; i++) {
+    const preChalkPuffs = Array.from({ length: 14 }, (_, i) => {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -340,27 +338,18 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       const mesh = new THREE.Mesh(puffGeo, mat);
       mesh.visible = false;
       const a = (i / 14) * Math.PI * 2;
-      preChalkPuffs.push({
+      scene.add(mesh);
+      return {
         mesh,
         mat,
         vx: Math.cos(a) * (0.45 + (i % 3) * 0.22),
         vy: 0.45 + (i % 4) * 0.25,
         vz: Math.sin(a) * 0.38,
         scale0: 0.55 + (i % 3) * 0.28,
-      });
-      scene.add(mesh);
-    }
+      };
+    });
 
-    // Cheek impact chalk explosion puffs
-    const chalkPuffs: Array<{
-      mesh: THREE.Mesh;
-      mat: THREE.MeshBasicMaterial;
-      vx: number;
-      vy: number;
-      vz: number;
-      scale0: number;
-    }> = [];
-    for (let i = 0; i < 20; i++) {
+    const chalkPuffs = Array.from({ length: 20 }, (_, i) => {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 4 === 0 ? 0xffe53b : 0xffffff,
         transparent: true,
@@ -371,20 +360,19 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       mesh.visible = false;
       const a = (i / 20) * Math.PI * 2 + (i % 3) * 0.4;
       const spd = 0.7 + (i % 5) * 0.32;
-      chalkPuffs.push({
+      scene.add(mesh);
+      return {
         mesh,
         mat,
         vx: 1.1 + Math.cos(a) * spd * 0.55,
         vy: ((i % 7) - 3) * 0.25 + 0.35,
         vz: ((i % 5) - 2) * 0.22,
         scale0: 0.65 + (i % 4) * 0.3,
-      });
-      scene.add(mesh);
-    }
+      };
+    });
 
-    const sparks: Array<{ mesh: THREE.Mesh; angle: number; speed: number }> = [];
     const sparkGeo = new THREE.ConeGeometry(0.016, 0.28, 5);
-    for (let i = 0; i < 12; i++) {
+    const sparks = Array.from({ length: 12 }, (_, i) => {
       const mesh = new THREE.Mesh(
         sparkGeo,
         new THREE.MeshBasicMaterial({
@@ -396,9 +384,9 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         })
       );
       mesh.visible = false;
-      sparks.push({ mesh, angle: (i / 12) * Math.PI * 2, speed: 0.85 + (i % 3) * 0.42 });
       scene.add(mesh);
-    }
+      return { mesh, angle: (i / 12) * Math.PI * 2, speed: 0.85 + (i % 3) * 0.42 };
+    });
 
     const handleResize = () => {
       if (!mount || disposed) return;
@@ -411,24 +399,34 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     const resizeObs = new ResizeObserver(handleResize);
     resizeObs.observe(mount);
 
+    const p1IdleClip = getArenaIdleClip(p1Fighter.personality);
+    const p2IdleClip = getArenaIdleClip(p2Fighter.personality);
+
     void Promise.all([
       loadVrmModel(p1Fighter.vrmUrl),
       loadVrmModel(p2Fighter.vrmUrl),
+      loadSharedAnimationLibrary(),
     ])
-      .then(([v1, v2]) => {
+      .then(([v1, v2, libraryClips]) => {
         if (disposed) {
           disposeVrm(v1);
           disposeVrm(v2);
           return;
         }
-        p1Vrm = v1;
-        p2Vrm = v2;
         scene.add(v1.scene);
         scene.add(v2.scene);
+        p1Anim = new VrmAnimator(v1, libraryClips);
+        p2Anim = new VrmAnimator(v2, libraryClips);
+        p1Anim.play(p1IdleClip, { loop: true, fadeIn: 0 });
+        p2Anim.play(p2IdleClip, { loop: true, fadeIn: 0 });
+        v1.scene.position.set(-0.62, 0, 0);
+        v2.scene.position.set(0.62, 0, 0);
+        p1Anim.update(0.016, { ground: true });
+        p2Anim.update(0.016, { ground: true });
         callbacksRef.current.onModelsReady?.();
       })
       .catch((err) => {
-        console.error('VRM load failed:', err);
+        console.error('VRM / Animation library load failed:', err);
         callbacksRef.current.onModelsReady?.();
       });
 
@@ -442,14 +440,17 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       lastNow = now;
       idleClock += dt;
 
-      if (!p1Vrm || !p2Vrm) {
+      if (!p1Anim || !p2Anim) {
         renderer.render(scene, camera);
         return;
       }
 
+      const p1Vrm = p1Anim.vrm;
+      const p2Vrm = p2Anim.vrm;
+
       const aspect = Math.max(0.42, camera.aspect);
-      const portraitBoost = aspect < 0.85 ? 2.18 / aspect : 2.65;
-      const baseZ = Math.min(4.75, Math.max(2.85, portraitBoost));
+      const portraitBoost = aspect < 0.85 ? 2.22 / aspect : 2.7;
+      const baseZ = Math.min(4.85, Math.max(2.9, portraitBoost));
       const baseY = stateRef.current.isKeyboardOpen ? 1.38 : 1.24;
       const lookY = stateRef.current.isKeyboardOpen ? 1.18 : 1.02;
 
@@ -464,65 +465,71 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       if (flashRef.current) flashRef.current.style.opacity = '0';
       if (speedLinesRef.current) speedLinesRef.current.style.opacity = '0';
 
-      p1Vrm.scene.rotation.set(0, -Math.PI / 2 - 0.16, 0);
-      p2Vrm.scene.rotation.set(0, Math.PI / 2 + 0.16, 0);
+      // Default base facing across podium
+      p1Vrm.scene.rotation.set(0, -Math.PI / 2 - 0.14, 0);
+      p2Vrm.scene.rotation.set(0, Math.PI / 2 + 0.14, 0);
+
+      let p1AllowLift = false;
+      let p2AllowLift = false;
+      let p1Ground = true;
+      let p2Ground = true;
+
+      const blink1 = idleClock % 4.1 > 3.98 ? 1 : 0;
+      const blink2 = (idleClock + 1.9) % 4.5 > 4.38 ? 1 : 0;
 
       const intro = introRef.current;
       const rt = animRef.current;
 
       // =====================================================
-      // 1. CINEMATIC 3D FIGHTER INTRO (P1 -> P2 -> READY SLAP!)
+      // 1. CINEMATIC 3D FIGHTER INTRO (REAL GROUNDED MOCAP)
       // =====================================================
       if (intro && !intro.completed) {
         intro.elapsed += dt;
         const it = intro.elapsed;
 
-        p1Vrm.scene.position.set(-0.56, 0, 0);
-        p2Vrm.scene.position.set(0.56, 0, 0);
+        p1Vrm.scene.position.set(-0.62, 0, 0);
+        p2Vrm.scene.position.set(0.62, 0, 0);
 
         if (it < 1.25) {
           if (!intro.p1SlamFired) {
             intro.p1SlamFired = true;
             setIntroBeat('p1');
             audioEngine.introSlam(1.0);
+            p1Anim.play('Punch_Enter', { loop: false, fadeIn: 0.18, clampWhenFinished: true });
+            p2Anim.play(p2IdleClip, { loop: true, fadeIn: 0.2 });
           }
           const k = easeOutCubic(it / 0.5);
-          // Turn smoothly from facing right (-PI/2) to facing camera (-PI + 0.22)!
-          p1Vrm.scene.rotation.set(0, lerpNum(-Math.PI / 2 - 0.16, -Math.PI + 0.22, k), 0);
-          applyInterpolatedPose(p1Vrm, POSE_STANDOFF, POSE_VICTORY, k);
-          setVrmExpression(p1Vrm, { angry: 0.45, happy: 0.5 });
-          applyPersonalityIdle(p2Vrm, p2Fighter.personality, idleClock, 'arena');
+          p1Vrm.scene.rotation.set(0, lerpNum(-Math.PI / 2 - 0.14, -Math.PI + 0.22, k), 0);
+          setVrmExpression(p1Vrm, { angry: 0.45, happy: 0.45, blink: blink1 });
+          setVrmExpression(p2Vrm, { angry: 0.4, blink: blink2 });
 
-          camPos.set(lerpNum(-0.92, -0.58, k), 1.32, lerpNum(2.2, 1.85, k));
-          camLook.set(-0.56, 1.24, 0);
+          camPos.set(lerpNum(-0.98, -0.62, k), 1.32, lerpNum(2.25, 1.88, k));
+          camLook.set(-0.62, 1.22, 0);
         } else if (it < 2.5) {
           if (!intro.p2SlamFired) {
             intro.p2SlamFired = true;
             setIntroBeat('p2');
             audioEngine.introSlam(0.86);
+            p1Anim.play(p1IdleClip, { loop: true, fadeIn: 0.25 });
+            p2Anim.play('Idle_Talking_Loop', { loop: true, fadeIn: 0.18, timeScale: 1.15 });
           }
           const k = easeOutCubic((it - 1.25) / 0.5);
-          applyPersonalityIdle(p1Vrm, p1Fighter.personality, idleClock, 'arena');
-          // Turn smoothly from facing left (+PI/2) to facing camera (+PI - 0.22)!
-          p2Vrm.scene.rotation.set(0, lerpNum(Math.PI / 2 + 0.16, Math.PI - 0.22, k), 0);
-          applyInterpolatedPose(p2Vrm, POSE_STANDOFF, POSE_TAUNT_BECKON, k);
-          setVrmExpression(p2Vrm, { angry: 0.55, happy: 0.45 });
+          p2Vrm.scene.rotation.set(0, lerpNum(Math.PI / 2 + 0.14, Math.PI - 0.22, k), 0);
+          setVrmExpression(p1Vrm, { angry: 0.45, blink: blink1 });
+          setVrmExpression(p2Vrm, { angry: 0.5, happy: 0.4, blink: blink2 });
 
-          camPos.set(lerpNum(0.92, 0.58, k), 1.32, lerpNum(2.2, 1.85, k));
-          camLook.set(0.56, 1.24, 0);
+          camPos.set(lerpNum(0.98, 0.62, k), 1.32, lerpNum(2.25, 1.88, k));
+          camLook.set(0.62, 1.22, 0);
         } else if (it < 3.15) {
           if (!intro.gongFired) {
             intro.gongFired = true;
             setIntroBeat('fight');
             audioEngine.roundGong();
+            p1Anim.play(p1IdleClip, { loop: true, fadeIn: 0.25 });
+            p2Anim.play(p2IdleClip, { loop: true, fadeIn: 0.25 });
           }
           const k = easeInOutCubic((it - 2.5) / 0.65);
-          const b1 = applyPersonalityIdle(p1Vrm, p1Fighter.personality, idleClock, 'arena');
-          const b2 = applyPersonalityIdle(p2Vrm, p2Fighter.personality, idleClock + 1.1, 'arena');
-          p1Vrm.scene.position.y = b1;
-          p2Vrm.scene.position.y = b2;
-
-          camPos.set(lerpNum(0.45, 0, k), lerpNum(1.36, baseY, k), lerpNum(2.15, baseZ, k));
+          camPos.set(lerpNum(0.45, 0, k), lerpNum(1.34, baseY, k), lerpNum(2.15, baseZ, k));
           camLook.set(lerpNum(0.3, 0, k), lerpNum(1.18, lookY, k), 0);
         } else {
           intro.completed = true;
@@ -531,42 +538,57 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         }
       }
       // =====================================================
-      // 2. ALIVE CHARACTER PERSONALITY IDLES AT THE CHALK TABLE
+      // 2. GROUNDED CHARACTER PERSONALITY IDLES AT THE TABLE
       // =====================================================
       else if (!rt) {
-        p1Vrm.scene.position.set(-0.56, 0, 0);
-        p2Vrm.scene.position.set(0.56, 0, 0);
-
         if (stateRef.current.p1KO) {
-          p1Vrm.scene.position.set(-1.55, 0.05, -0.22);
-          p1Vrm.scene.rotation.set(0, -Math.PI / 2 + 0.25, 0.32);
-          applyInterpolatedPose(p1Vrm, POSE_KO_DOWN, POSE_KO_DOWN, 1);
+          p1Vrm.scene.position.x = -1.35;
+          p1Vrm.scene.position.z = -0.18;
+          p1AllowLift = true;
+          if (p1Anim.activeClip !== 'Death01') {
+            p1Anim.play('Death01', { loop: false, fadeIn: 0.15, clampWhenFinished: true });
+          }
           setVrmExpression(p1Vrm, { sad: 1, blink: 1 });
         } else if (stateRef.current.p2KO) {
-          applyInterpolatedPose(p1Vrm, POSE_VICTORY, POSE_VICTORY, 1, Math.sin(idleClock * 2.8) * 0.04);
-          setVrmExpression(p1Vrm, { happy: 0.92 });
+          p1Vrm.scene.position.set(-0.62, 0, 0);
+          if (p1Anim.activeClip !== 'Dance_Loop') {
+            p1Anim.play('Dance_Loop', { loop: true, fadeIn: 0.3 });
+          }
+          setVrmExpression(p1Vrm, { happy: 0.92, blink: blink1 });
         } else {
-          const b1 = applyPersonalityIdle(p1Vrm, p1Fighter.personality, idleClock, 'arena');
-          p1Vrm.scene.position.y = b1;
+          p1Vrm.scene.position.set(-0.62, 0, 0);
+          if (p1Anim.activeClip !== p1IdleClip) {
+            p1Anim.play(p1IdleClip, { loop: true, fadeIn: 0.3 });
+          }
+          setVrmExpression(p1Vrm, { angry: 0.45, blink: blink1 });
         }
 
         if (stateRef.current.p2KO) {
-          p2Vrm.scene.position.set(1.55, 0.05, -0.22);
-          p2Vrm.scene.rotation.set(0, Math.PI / 2 - 0.25, -0.32);
-          applyInterpolatedPose(p2Vrm, POSE_KO_DOWN, POSE_KO_DOWN, 1);
+          p2Vrm.scene.position.x = 1.35;
+          p2Vrm.scene.position.z = -0.18;
+          p2AllowLift = true;
+          if (p2Anim.activeClip !== 'Death01') {
+            p2Anim.play('Death01', { loop: false, fadeIn: 0.15, clampWhenFinished: true });
+          }
           setVrmExpression(p2Vrm, { sad: 1, blink: 1 });
         } else if (stateRef.current.p1KO) {
-          applyInterpolatedPose(p2Vrm, POSE_VICTORY, POSE_VICTORY, 1, Math.sin(idleClock * 2.8) * 0.04);
-          setVrmExpression(p2Vrm, { happy: 0.92 });
+          p2Vrm.scene.position.set(0.62, 0, 0);
+          if (p2Anim.activeClip !== 'Dance_Loop') {
+            p2Anim.play('Dance_Loop', { loop: true, fadeIn: 0.3 });
+          }
+          setVrmExpression(p2Vrm, { happy: 0.92, blink: blink2 });
         } else {
-          const b2 = applyPersonalityIdle(p2Vrm, p2Fighter.personality, idleClock + 1.35, 'arena');
-          p2Vrm.scene.position.y = b2;
+          p2Vrm.scene.position.set(0.62, 0, 0);
+          if (p2Anim.activeClip !== p2IdleClip) {
+            p2Anim.play(p2IdleClip, { loop: true, fadeIn: 0.3 });
+          }
+          setVrmExpression(p2Vrm, { angry: 0.45, blink: blink2 });
         }
 
-        camPos.x = Math.sin(idleClock * 0.65) * 0.12;
+        camPos.x = Math.sin(idleClock * 0.55) * 0.1;
       }
       // =====================================================
-      // 3. ACTIVE SLAP COMPETITION SEQUENCE (CHALK -> MEASURE -> WINDUP -> IMPACT -> KO)
+      // 3. REAL MOCAP SLAP COMPETITION SEQUENCE + PHYSICS KO
       // =====================================================
       else {
         rt.elapsed += dt;
@@ -574,36 +596,34 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         const ev = rt.event;
 
         if (ev.attacker === 'clash') {
-          p1Vrm.scene.position.set(-0.52, 0, 0);
-          p2Vrm.scene.position.set(0.52, 0, 0);
-          if (t < 0.72) {
-            const k = easeInOutCubic(t / 0.72);
-            applyInterpolatedPose(p1Vrm, POSE_STANDOFF, POSE_WINDUP_LIGHT, k);
-            applyInterpolatedPose(p2Vrm, POSE_STANDOFF, POSE_WINDUP_LIGHT, k);
-            setVrmExpression(p1Vrm, { angry: 0.9 });
-            setVrmExpression(p2Vrm, { angry: 0.9 });
-          } else if (t < 0.92) {
-            const k = easeInQuart((t - 0.72) / 0.2);
-            applyInterpolatedPose(p1Vrm, POSE_WINDUP_LIGHT, POSE_SLAP_FOLLOW, k);
-            applyInterpolatedPose(p2Vrm, POSE_WINDUP_LIGHT, POSE_SLAP_FOLLOW, k);
-          } else {
-            if (!rt.impactFired) {
-              rt.impactFired = true;
-              ev.onImpact?.();
-              setBanner({
-                title: 'CLASH!! TIE!',
-                sub: `${ev.word} • ${ev.power} PWR`,
-                color: '#00e5ff',
-                stroke: '#0c4a6e',
-                visible: true,
-              });
-            }
-            const e = t - 0.92;
-            applyInterpolatedPose(p1Vrm, POSE_SLAP_FOLLOW, POSE_STANDOFF, easeOutCubic(e / 0.95));
-            applyInterpolatedPose(p2Vrm, POSE_SLAP_FOLLOW, POSE_STANDOFF, easeOutCubic(e / 0.95));
+          p1Vrm.scene.position.set(-0.54, 0, 0);
+          p2Vrm.scene.position.set(0.54, 0, 0);
+          if (rt.stage === 0) {
+            rt.stage = 1;
+            p1Anim.play('Punch_Jab', { loop: false, fadeIn: 0.12, timeScale: 1.05 });
+            p2Anim.play('Punch_Jab', { loop: false, fadeIn: 0.12, timeScale: 1.05 });
+          }
+          if (t >= 0.48 && !rt.impactFired) {
+            rt.impactFired = true;
+            ev.onImpact?.();
+            setBanner({
+              title: 'CLASH!! TIE!',
+              sub: `${ev.word} • ${ev.power} PWR`,
+              color: '#00e5ff',
+              stroke: '#0c4a6e',
+              visible: true,
+            });
+          }
+          if (t >= 0.48 && t < 0.95) {
+            const e = t - 0.48;
             shockGroup.position.set(0, 1.32, 0.12);
-            shockGroup.scale.setScalar(0.5 + easeOutCubic(e / 0.5) * 1.1);
-            shockGroup.visible = e < 0.45;
+            shockGroup.scale.setScalar(0.5 + easeOutCubic(e / 0.45) * 1.1);
+            shockGroup.visible = true;
+          }
+          if (t >= 1.1 && rt.stage === 1) {
+            rt.stage = 2;
+            p1Anim.play(p1IdleClip, { loop: true, fadeIn: 0.25 });
+            p2Anim.play(p2IdleClip, { loop: true, fadeIn: 0.25 });
           }
           if (t >= rt.duration && !rt.completed) {
             rt.completed = true;
@@ -613,158 +633,138 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         } else {
           const isP1 = ev.attacker === 'p1';
           const sign = isP1 ? 1 : -1;
-          const attacker = isP1 ? p1Vrm : p2Vrm;
-          const defender = isP1 ? p2Vrm : p1Vrm;
+          const attackerAnim = isP1 ? p1Anim : p2Anim;
+          const defenderAnim = isP1 ? p2Anim : p1Anim;
+          const attackerVrm = attackerAnim.vrm;
+          const defenderVrm = defenderAnim.vrm;
           const attackerSkin = isP1 ? p1Fighter : p2Fighter;
+          const attackerIdle = isP1 ? p1IdleClip : p2IdleClip;
+          const defenderIdle = isP1 ? p2IdleClip : p1IdleClip;
           const isHeavy = ev.tier === 'MYTHIC' || ev.tier === 'EPIC' || ev.isKO;
           const isCommon = ev.tier === 'COMMON';
-          const windPose = isCommon ? POSE_WINDUP_LIGHT : POSE_WINDUP_HEAVY;
 
           (handOrb.material as THREE.MeshBasicMaterial).color.setHex(attackerSkin.auraHex);
 
-          // --- PHASE 0A (0.00s -> 0.42s): CHALK BOWL DIP! ---
-          if (t < 0.42) {
+          // --- STAGE 1 (0.00s -> 0.50s): REAL CHALK BOWL DIP (PickUp_Table) ---
+          if (t < 0.5) {
             if (!rt.chalkDipFired) {
               rt.chalkDipFired = true;
               setChalkBadge('CHALKING UP...');
               audioEngine.chalkDip();
+              attackerAnim.play('PickUp_Table', {
+                loop: false,
+                fadeIn: 0.16,
+                timeScale: 1.55,
+                clampWhenFinished: true,
+              });
+              defenderAnim.play('Idle_Loop', { loop: true, fadeIn: 0.2 });
             }
-            const k = easeInOutCubic(t / 0.42);
-            attacker.scene.position.set(lerpNum(-0.56, -0.48, k) * sign, 0, 0.04 * k);
-            defender.scene.position.set(0.56 * sign, 0, 0);
-            applyInterpolatedPose(attacker, POSE_STANDOFF, POSE_CHALK_DIP, k);
-            applyInterpolatedPose(defender, POSE_STANDOFF, POSE_DEFEND_READY, k);
-            setVrmExpression(attacker, { angry: 0.65 });
-            setVrmExpression(defender, { surprised: 0.25 * k });
+            attackerVrm.scene.position.set(lerpNum(-0.62, -0.5, easeOutCubic(t / 0.4)) * sign, 0, 0.03);
+            defenderVrm.scene.position.set(0.62 * sign, 0, 0);
+            setVrmExpression(attackerVrm, { angry: 0.7 });
+            setVrmExpression(defenderVrm, { surprised: 0.3 });
             camPos.set(-0.14 * sign, baseY - 0.04, baseZ * 0.92);
-            camLook.set(0, lookY - 0.02, 0.08);
+            camLook.set(0, lookY, 0.05);
           }
-          // --- PHASE 0B (0.42s -> 0.80s): ICONIC CHALK POWDER CLAP! ---
-          else if (t < 0.8) {
-            const e = t - 0.42;
-            attacker.scene.position.set(-0.48 * sign, 0, 0.04);
-            defender.scene.position.set(0.56 * sign, 0, 0);
-            if (e < 0.16) {
-              applyInterpolatedPose(attacker, POSE_CHALK_DIP, POSE_CHALK_CLAP_OPEN, easeOutCubic(e / 0.16));
-            } else {
-              if (!rt.chalkClapFired) {
-                rt.chalkClapFired = true;
-                audioEngine.chalkClap();
-              }
-              const clapK = easeInQuart(Math.min(1, (e - 0.16) / 0.1));
-              applyInterpolatedPose(attacker, POSE_CHALK_CLAP_OPEN, POSE_CHALK_CLAP_SHUT, clapK);
-              // Burst white powder cloud from attacker's palms right over the chalk table!
-              const burstT = Math.max(0, e - 0.22);
-              if (burstT > 0) {
-                const fade = Math.max(0, 1 - burstT / 0.55);
-                for (const p of preChalkPuffs) {
-                  p.mesh.visible = fade > 0.04;
-                  p.mesh.position.set(
-                    -0.16 * sign + p.vx * burstT * 1.4,
-                    1.18 + p.vy * burstT * 1.15,
-                    0.16 + p.vz * burstT * 1.2
-                  );
-                  p.mesh.scale.setScalar(p.scale0 * (0.75 + burstT * 3.0));
-                  p.mat.opacity = 0.8 * fade;
-                }
-              }
+          // --- STAGE 2 (0.50s -> 0.94s): ICONIC CHALK POWDER CLAP (Interact) ---
+          else if (t < 0.94) {
+            const e = t - 0.5;
+            if (!rt.chalkClapFired) {
+              rt.chalkClapFired = true;
+              audioEngine.chalkClap();
+              attackerAnim.play('Interact', {
+                loop: false,
+                fadeIn: 0.14,
+                timeScale: 1.5,
+                clampWhenFinished: true,
+              });
             }
-            applyInterpolatedPose(defender, POSE_DEFEND_READY, POSE_DEFEND_NERVOUS, easeOutCubic(e / 0.38));
-            setVrmExpression(attacker, { angry: 0.85 });
-            setVrmExpression(defender, { surprised: 0.5 });
-            camPos.set(-0.16 * sign, baseY, baseZ * 0.9);
-          }
-          // --- PHASE 1 (0.80s -> 1.12s): MEASURE-UP ACROSS PODIUM ---
-          else if (t < 1.12) {
-            const e = t - 0.8;
-            if (e < 0.05) setChalkBadge('');
-            attacker.scene.position.set(-0.52 * sign, 0, 0.02);
-            defender.scene.position.set(0.56 * sign, 0, 0);
-            const tap = Math.sin((e / 0.32) * Math.PI) * 0.5 + 0.5;
-            applyInterpolatedPose(attacker, POSE_MEASURE, POSE_MEASURE_TAP, tap);
-            applyInterpolatedPose(defender, POSE_DEFEND_READY, POSE_DEFEND_NERVOUS, 0.5);
-            setVrmExpression(attacker, { angry: 0.85 });
-            setVrmExpression(defender, { surprised: 0.65 });
-            // Keep fading chalk cloud floating gently in the air!
-            const burstT = t - 0.64;
-            const fade = Math.max(0, 1 - burstT / 0.62);
+            attackerVrm.scene.position.set(-0.5 * sign, 0, 0.03);
+            defenderVrm.scene.position.set(0.62 * sign, 0, 0);
+            setVrmExpression(attackerVrm, { angry: 0.85 });
+            setVrmExpression(defenderVrm, { surprised: 0.55 });
+
+            // Burst real 3D white chalk powder puff above the chalk bowl!
+            const burstT = Math.max(0, e - 0.08);
+            const fade = Math.max(0, 1 - burstT / 0.52);
             if (fade > 0.04) {
               for (const p of preChalkPuffs) {
                 p.mesh.visible = true;
                 p.mesh.position.set(
-                  -0.16 * sign + p.vx * burstT * 1.25,
-                  1.18 + p.vy * burstT * 0.95,
-                  0.16 + p.vz * burstT * 1.1
+                  -0.14 * sign + p.vx * burstT * 1.4,
+                  1.16 + p.vy * burstT * 1.15,
+                  0.16 + p.vz * burstT * 1.15
                 );
-                p.mesh.scale.setScalar(p.scale0 * (0.85 + burstT * 2.4));
-                p.mat.opacity = 0.68 * fade;
+                p.mesh.scale.setScalar(p.scale0 * (0.75 + burstT * 2.8));
+                p.mat.opacity = 0.8 * fade;
               }
             }
-            camPos.set(-0.16 * sign, baseY, baseZ * 0.9);
+            camPos.set(-0.18 * sign, baseY, baseZ * 0.88);
           }
-          // --- PHASE 2 (1.12s -> 1.78s): FULL-BODY WIND-UP & ENERGY CHARGE ---
-          else if (t < 1.78) {
-            if (!rt.chargeFired && isHeavy) {
-              rt.chargeFired = true;
-              audioEngine.ultCharge();
+          // --- STAGE 3 (0.94s -> 1.42s): REAL MOCAP SLAP WIND-UP & SWING ---
+          else if (t < 1.42) {
+            const e = t - 0.94;
+            if (rt.stage < 3) {
+              rt.stage = 3;
+              setChalkBadge('');
+              if (isHeavy && !rt.chargeFired) {
+                rt.chargeFired = true;
+                audioEngine.ultCharge();
+              }
+              const attackClip: GameClipName =
+                ev.tier === 'MYTHIC' || ev.isKO
+                  ? 'Sword_Attack'
+                  : ev.tier === 'EPIC' || ev.tier === 'RARE'
+                  ? 'Punch_Cross'
+                  : 'Punch_Jab';
+              attackerAnim.play(attackClip, {
+                loop: false,
+                fadeIn: 0.14,
+                timeScale: isHeavy ? 1.05 : 1.15,
+                clampWhenFinished: true,
+              });
             }
-            const k = easeInOutCubic((t - 1.12) / 0.56);
-            attacker.scene.position.set(lerpNum(-0.52, -0.46, k) * sign, 0, 0.04 * k);
-            defender.scene.position.set(0.56 * sign, 0, 0);
-            applyInterpolatedPose(attacker, POSE_MEASURE, windPose, k);
-            applyInterpolatedPose(defender, POSE_DEFEND_READY, POSE_DEFEND_NERVOUS, k);
-            setVrmExpression(attacker, { angry: 1.0, aa: isHeavy ? 0.45 * k : 0 });
-            setVrmExpression(defender, { surprised: lerpNum(0.6, 1.0, k), oh: isHeavy ? 0.7 * k : 0.3 * k });
+            if (e > 0.24 && !rt.whooshFired) {
+              rt.whooshFired = true;
+              audioEngine.whoosh();
+            }
 
+            const stepK = easeInOutCubic(e / 0.48);
+            attackerVrm.scene.position.set(lerpNum(-0.5, -0.4, stepK) * sign, 0, 0.04);
+            defenderVrm.scene.position.set(0.62 * sign, 0, 0);
+            setVrmExpression(attackerVrm, { angry: 1.0, aa: isHeavy ? 0.65 : 0.25 });
+            setVrmExpression(defenderVrm, { surprised: 1.0, oh: isHeavy ? 0.8 : 0.35 });
+
+            // Glowing energy aura attached to the attacker's actual 3D slapping hand bone!
             if (ev.tier === 'RARE' || isHeavy) {
-              const rHand = attacker.humanoid?.getNormalizedBoneNode('rightHand' as never);
+              const rHand = attackerVrm.humanoid.getRawBoneNode('rightHand');
               if (rHand) {
                 const hp = new THREE.Vector3();
                 rHand.getWorldPosition(hp);
                 chargeGroup.position.copy(hp);
-                const pulse = 0.72 + Math.sin(t * 26) * 0.18;
-                chargeGroup.scale.setScalar((isHeavy ? 1.08 : 0.65) * k * pulse);
+                chargeGroup.scale.setScalar((isHeavy ? 1.05 : 0.65) * (0.75 + Math.sin(t * 28) * 0.18));
                 handHalo1.rotation.set(t * 6, t * 8, 0);
                 handHalo2.rotation.set(-t * 5, t * 7, t * 3);
-                chargeGroup.visible = k > 0.15;
+                chargeGroup.visible = true;
               }
             }
 
-            const pushScale = isHeavy ? 0.78 : 0.88;
-            camPos.set(
-              lerpNum(-0.16, -0.42, k) * sign,
-              baseY + 0.04 * k,
-              lerpNum(baseZ * 0.9, baseZ * pushScale, k)
-            );
-            camLook.set(0.08 * sign * k, lookY + 0.12 * k, 0);
-          }
-          // --- PHASE 3 (1.78s -> 1.95s): LIGHTNING WHIP SLAP SWING! ---
-          else if (t < 1.95) {
-            if (!rt.whooshFired) {
-              rt.whooshFired = true;
-              audioEngine.whoosh();
+            if (isHeavy && e > 0.26 && speedLinesRef.current) {
+              speedLinesRef.current.style.opacity = String(easeOutCubic((e - 0.26) / 0.22) * 0.78);
             }
-            const k = easeInQuart((t - 1.78) / 0.17);
-            attacker.scene.position.set(lerpNum(-0.46, -0.34, k) * sign, 0, 0.04);
-            defender.scene.position.set(0.56 * sign, 0, 0);
-            applyInterpolatedPose(attacker, windPose, POSE_SLAP_FOLLOW, k);
-            applyInterpolatedPose(
-              defender,
-              POSE_DEFEND_NERVOUS,
-              isCommon ? POSE_HIT_LIGHT : POSE_HIT_HEAVY,
-              Math.max(0, (k - 0.7) / 0.3)
-            );
-            setVrmExpression(attacker, { angry: 1.0, aa: 0.85 });
-            setVrmExpression(defender, { surprised: 1.0, oh: 0.85 });
 
-            if (isHeavy && speedLinesRef.current) {
-              speedLinesRef.current.style.opacity = String(k * 0.75);
-            }
-            camPos.set(lerpNum(-0.42, 0.06, k) * sign, baseY + 0.04, baseZ * (isHeavy ? 0.74 : 0.84));
-            camLook.set(0.16 * sign, lookY + 0.14, 0);
+            const pushScale = isHeavy ? 0.78 : 0.86;
+            camPos.set(
+              lerpNum(-0.18, 0.06, stepK) * sign,
+              baseY + 0.04,
+              lerpNum(baseZ * 0.88, baseZ * pushScale, stepK)
+            );
+            camLook.set(0.14 * sign, lookY + 0.14, 0);
           }
-          // --- PHASE 4 (1.95s -> 2.22s): IMPACT HITSTOP + CHEEK CHALK EXPLOSION! ---
-          else if (t < 2.22) {
+          // --- STAGE 4 (1.42s -> end): EXACT IMPACT, REAL HIT-REACT & BALLISTIC GRAVITY PHYSICS! ---
+          else {
+            const sinceHit = t - 1.42;
+
             if (!rt.impactFired) {
               rt.impactFired = true;
               ev.onImpact?.();
@@ -776,157 +776,145 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
                 stroke: style.stroke,
                 visible: true,
               });
+
+              // Trigger real human mocap reaction + real physical knockback velocity!
+              if (ev.isKO) {
+                defenderAnim.play('Death01', {
+                  loop: false,
+                  fadeIn: 0.08,
+                  timeScale: 0.95,
+                  clampWhenFinished: true,
+                });
+                rt.defVx = 1.65 * sign;
+                rt.defVy = 1.85;
+                rt.defVz = -0.22;
+              } else if (isCommon) {
+                defenderAnim.play('Hit_Chest', { loop: false, fadeIn: 0.08, timeScale: 1.25 });
+                rt.defVx = 0.22 * sign;
+              } else {
+                defenderAnim.play('Hit_Head', {
+                  loop: false,
+                  fadeIn: 0.06,
+                  timeScale: isHeavy ? 0.85 : 1.05,
+                });
+                rt.defVx = (isHeavy ? 1.45 : 0.78) * sign;
+                rt.defVy = isHeavy ? 0.65 : 0;
+              }
             }
-            const e = t - 1.95;
-            const shakeAmp = isHeavy ? 0.065 : ev.tier === 'RARE' ? 0.035 : 0.016;
-            const shake = (1 - e / 0.27) * shakeAmp;
-            const sx = Math.sin(e * 190) * shake;
-            const sy = Math.cos(e * 220) * shake;
 
-            attacker.scene.position.set(-0.34 * sign, 0, 0.04);
-            defender.scene.position.set((0.56 + e * (isHeavy ? 0.38 : 0.14)) * sign, 0, -0.02);
+            // Integrate real physics (gravity + horizontal floor friction!) on defender
+            const gravity = -10.5;
+            if (rt.defY > 0 || rt.defVy > 0) {
+              rt.defVy += gravity * dt;
+              rt.defY += rt.defVy * dt;
+              if (rt.defY <= 0) {
+                rt.defY = 0;
+                rt.defVy = 0;
+              }
+            }
+            const friction = rt.defY > 0.01 ? 0.985 : 0.86;
+            rt.defX += rt.defVx * dt;
+            rt.defZ += rt.defVz * dt;
+            rt.defVx *= Math.pow(friction, dt * 60);
+            rt.defVz *= Math.pow(friction, dt * 60);
 
-            applyInterpolatedPose(attacker, POSE_SLAP_FOLLOW, POSE_SLAP_FOLLOW, 1);
-            applyInterpolatedPose(
-              defender,
-              isCommon ? POSE_HIT_LIGHT : POSE_HIT_HEAVY,
-              isCommon ? POSE_HIT_LIGHT : POSE_HIT_HEAVY,
-              1
+            // Smoothly step back into stance if NOT knocked out!
+            if (!ev.isKO && sinceHit > 0.95) {
+              const rec = easeInOutCubic((sinceHit - 0.95) / Math.max(0.4, rt.duration - 2.37));
+              rt.defX = lerpNum(rt.defX, 0.62 * sign, rec * 0.14);
+              rt.defZ = lerpNum(rt.defZ, 0, rec * 0.14);
+              if (rt.stage < 4) {
+                rt.stage = 4;
+                attackerAnim.play(attackerIdle, { loop: true, fadeIn: 0.3 });
+                defenderAnim.play(defenderIdle, { loop: true, fadeIn: 0.3 });
+              }
+            } else if (ev.isKO && sinceHit > 0.9 && rt.stage < 4) {
+              rt.stage = 4;
+              attackerAnim.play('Dance_Loop', { loop: true, fadeIn: 0.35 });
+            }
+
+            attackerVrm.scene.position.set(
+              lerpNum(-0.4, -0.62, easeOutCubic(Math.max(0, (sinceHit - 0.7) / 0.8))) * sign,
+              0,
+              0.04 * Math.max(0, 1 - sinceHit)
+            );
+            defenderVrm.scene.position.set(rt.defX, rt.defY, rt.defZ);
+
+            // Allow lift ONLY while physically airborne from knockback impulse (floor clamps at y=0!)
+            if (isP1) {
+              p2AllowLift = rt.defY > 0.01 || ev.isKO;
+            } else {
+              p1AllowLift = rt.defY > 0.01 || ev.isKO;
+            }
+
+            setVrmExpression(attackerVrm, sinceHit > 0.7 ? { happy: 0.85 } : { angry: 1.0, aa: 0.65 });
+            setVrmExpression(
+              defenderVrm,
+              isCommon ? { happy: 0.7 } : { sad: 1.0, blink: ev.isKO ? 1.0 : sinceHit < 0.4 ? 0.9 : 0.2 }
             );
 
-            setVrmExpression(attacker, { angry: 1.0, aa: 0.85 });
-            setVrmExpression(defender, isCommon ? { happy: 0.55 } : { sad: 1.0, blink: 1.0, aa: 0.85 });
-
-            if (flashRef.current && e < 0.09) {
-              flashRef.current.style.opacity = String((isHeavy ? 0.85 : 0.42) * (1 - e / 0.09));
+            // Impact Flash + Shockwave + Sparks + Chalk Cloud off Cheek
+            if (sinceHit < 0.1 && flashRef.current) {
+              flashRef.current.style.opacity = String((isHeavy ? 0.85 : 0.42) * (1 - sinceHit / 0.1));
             }
             if (speedLinesRef.current && (isHeavy || ev.tier === 'RARE')) {
-              speedLinesRef.current.style.opacity = isHeavy ? '0.92' : '0.45';
+              speedLinesRef.current.style.opacity = String(Math.max(0, (isHeavy ? 0.9 : 0.45) * (1 - sinceHit / 1.1)));
             }
 
-            const impactPos = new THREE.Vector3(0.42 * sign, 1.34, 0.14);
-            shockGroup.position.copy(impactPos);
-            shockGroup.rotation.set(0.1, -0.35 * sign, 0);
-            shockGroup.scale.setScalar((isHeavy ? 0.72 : 0.42) + easeOutCubic(e / 0.27) * (isHeavy ? 1.15 : 0.55));
-            shockGroup.visible = true;
+            const impactPos = new THREE.Vector3(0.45 * sign, 1.34, 0.14);
+            if (sinceHit < 0.32) {
+              shockGroup.position.copy(impactPos);
+              shockGroup.rotation.set(0.1, -0.35 * sign, 0);
+              shockGroup.scale.setScalar((isHeavy ? 0.7 : 0.4) + easeOutCubic(sinceHit / 0.32) * (isHeavy ? 1.15 : 0.55));
+              shockGroup.visible = true;
 
-            if (!isCommon) {
+              for (const s of sparks) {
+                s.mesh.visible = true;
+                const r = 0.16 + sinceHit * 2.5 * s.speed;
+                s.mesh.position.set(
+                  impactPos.x + Math.cos(s.angle) * r,
+                  impactPos.y + Math.sin(s.angle) * r,
+                  impactPos.z + 0.05
+                );
+                s.mesh.rotation.z = s.angle - Math.PI / 2;
+              }
+            }
+
+            if (!isCommon && sinceHit < 1.15) {
+              const fade = 1 - sinceHit / 1.15;
               const count = isHeavy ? chalkPuffs.length : 10;
               for (let i = 0; i < count; i++) {
                 const p = chalkPuffs[i];
                 p.mesh.visible = true;
                 p.mesh.position.set(
-                  impactPos.x + p.vx * sign * e * 2.2,
-                  impactPos.y + p.vy * e * 1.7,
-                  impactPos.z + p.vz * e * 1.6
+                  impactPos.x + p.vx * sign * sinceHit * 1.35,
+                  impactPos.y + p.vy * sinceHit * 0.85 - sinceHit * sinceHit * 0.35,
+                  impactPos.z + p.vz * sinceHit * 1.05
                 );
-                p.mesh.scale.setScalar(p.scale0 * (0.7 + e * 4.2));
-                p.mat.opacity = 0.85 * (1 - e * 1.5);
+                p.mesh.scale.setScalar(p.scale0 * (0.95 + sinceHit * 2.0));
+                p.mat.opacity = 0.65 * fade;
               }
             }
-            for (const s of sparks) {
-              s.mesh.visible = true;
-              const r = 0.16 + e * 2.6 * s.speed;
-              s.mesh.position.set(
-                impactPos.x + Math.cos(s.angle) * r,
-                impactPos.y + Math.sin(s.angle) * r,
-                impactPos.z + 0.05
-              );
-              s.mesh.rotation.z = s.angle - Math.PI / 2;
-            }
 
-            camPos.set(0.06 * sign + sx, baseY + 0.04 + sy, baseZ * (isHeavy ? 0.72 : 0.84));
-            camLook.set(0.22 * sign + sx * 0.5, lookY + 0.16 + sy * 0.5, 0);
-          }
-          // --- PHASE 5 (2.22s -> end): FOLLOW-THROUGH OR TEKKEN 3D ORBIT K.O. LAUNCH! ---
-          else {
-            const remDur = Math.max(0.4, rt.duration - 2.22);
-            const k = Math.min(1, (t - 2.22) / remDur);
+            // Camera punch-shake + Tekken 3D Orbit Camera on Epic/Mythic/K.O.!
+            const shakeAmp = sinceHit < 0.24 ? (1 - sinceHit / 0.24) * (isHeavy ? 0.06 : 0.025) : 0;
+            const sx = Math.sin(sinceHit * 190) * shakeAmp;
+            const sy = Math.cos(sinceHit * 220) * shakeAmp;
 
             if (isHeavy || ev.isKO) {
-              const launch = easeOutCubic(Math.min(1, k * 1.18));
-              const arcY = Math.sin(Math.min(1, k * 1.2) * Math.PI) * (ev.isKO || ev.tier === 'MYTHIC' ? 0.62 : 0.25);
-              const landK = k > 0.68 ? easeInOutCubic((k - 0.68) / 0.32) : 0;
-
-              attacker.scene.position.set(-0.34 * sign, 0, 0.04);
-              if (ev.isKO) {
-                defender.scene.position.set(
-                  lerpNum(0.65, 1.58, launch) * sign,
-                  Math.max(0.05, arcY * (1 - landK * 0.85)),
-                  lerpNum(-0.02, -0.24, launch)
-                );
-                defender.scene.rotation.set(
-                  0,
-                  (isP1 ? Math.PI / 2 + 0.16 : -Math.PI / 2 - 0.16) - launch * 0.4 * sign,
-                  -launch * 0.32 * sign
-                );
-                if (k < 0.68) {
-                  applyInterpolatedPose(defender, POSE_HIT_HEAVY, POSE_AIRBORNE_KO, easeOutCubic(k / 0.42));
-                } else {
-                  applyInterpolatedPose(defender, POSE_AIRBORNE_KO, POSE_KO_DOWN, landK);
-                }
-              } else {
-                const rec = k > 0.55 ? easeInOutCubic((k - 0.55) / 0.45) : 0;
-                defender.scene.position.set(
-                  lerpNum(0.65, lerpNum(1.22, 0.56, rec), launch) * sign,
-                  arcY * (1 - rec),
-                  -0.1 * (1 - rec)
-                );
-                applyInterpolatedPose(
-                  defender,
-                  POSE_HIT_HEAVY,
-                  k < 0.55 ? POSE_AIRBORNE_KO : POSE_STANDOFF,
-                  k < 0.55 ? easeOutCubic(k / 0.55) * 0.65 : rec
-                );
-              }
-
-              applyInterpolatedPose(
-                attacker,
-                POSE_SLAP_FOLLOW,
-                ev.isKO ? POSE_VICTORY : POSE_STANDOFF,
-                Math.max(0, (k - 0.42) / 0.58)
-              );
-              setVrmExpression(attacker, k > 0.5 ? { happy: 0.85 } : { angry: 0.9 });
-              setVrmExpression(defender, { sad: 1.0, blink: ev.isKO ? 1.0 : 0.4 });
-
-              if (speedLinesRef.current) {
-                speedLinesRef.current.style.opacity = String(Math.max(0, 0.82 * (1 - k * 1.4)));
-              }
-
-              const sinceHit = t - 1.95;
-              if (sinceHit < 1.15) {
-                const fade = 1 - sinceHit / 1.15;
-                for (const p of chalkPuffs) {
-                  p.mesh.visible = true;
-                  p.mesh.position.set(
-                    0.42 * sign + p.vx * sign * sinceHit * 1.3,
-                    1.34 + p.vy * sinceHit * 0.8 - sinceHit * sinceHit * 0.35,
-                    0.14 + p.vz * sinceHit * 1.05
-                  );
-                  p.mesh.scale.setScalar(p.scale0 * (1.2 + sinceHit * 1.6));
-                  p.mat.opacity = 0.52 * fade;
-                }
-              }
-
-              const orbit = easeInOutCubic(k);
-              const orbitAngle = lerpNum(0.08, -0.62, orbit) * sign;
-              const radius = lerpNum(baseZ * 0.76, baseZ * 0.98, orbit);
+              const orbit = easeInOutCubic(Math.min(1, sinceHit / Math.max(0.8, rt.duration - 1.42)));
+              const angle = lerpNum(0.08, -0.58, orbit) * sign;
+              const radius = lerpNum(baseZ * 0.78, baseZ * 0.98, orbit);
               camPos.set(
-                Math.sin(orbitAngle) * radius + 0.16 * sign,
-                lerpNum(baseY + 0.02, baseY - 0.18, orbit),
-                Math.cos(orbitAngle) * radius
+                Math.sin(angle) * radius + 0.14 * sign + sx,
+                lerpNum(baseY + 0.04, baseY - 0.16, orbit) + sy,
+                Math.cos(angle) * radius
               );
-              camLook.set(lerpNum(0.22, 0.42, orbit) * sign, lerpNum(lookY + 0.14, lookY, orbit), -0.06);
+              camLook.set(lerpNum(0.2, 0.38, orbit) * sign, lerpNum(lookY + 0.12, lookY - 0.04, orbit), -0.05);
             } else {
-              const rec = easeInOutCubic(k);
-              attacker.scene.position.set(lerpNum(-0.34, -0.56, rec) * sign, 0, 0.04 * (1 - rec));
-              defender.scene.position.set(lerpNum(0.62, 0.56, rec) * sign, 0, 0);
-              applyInterpolatedPose(attacker, POSE_SLAP_FOLLOW, POSE_STANDOFF, rec);
-              applyInterpolatedPose(defender, isCommon ? POSE_HIT_LIGHT : POSE_HIT_HEAVY, POSE_STANDOFF, rec);
-              setVrmExpression(attacker, { angry: 0.65 });
-              setVrmExpression(defender, isCommon ? { happy: 0.85 } : { angry: 0.7 });
-              camPos.set(lerpNum(0.06, 0, rec) * sign, baseY, lerpNum(baseZ * 0.84, baseZ, rec));
-              camLook.set(lerpNum(0.18, 0, rec) * sign, lookY, 0);
+              const rec = easeInOutCubic(Math.min(1, sinceHit / Math.max(0.6, rt.duration - 1.42)));
+              camPos.set(lerpNum(0.06, 0, rec) * sign + sx, baseY + sy, lerpNum(baseZ * 0.86, baseZ, rec));
+              camLook.set(lerpNum(0.16, 0, rec) * sign, lookY, 0);
             }
 
             if (t >= rt.duration && !rt.completed) {
@@ -941,8 +929,16 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       camera.position.copy(camPos);
       camera.lookAt(camLook);
 
-      p1Vrm.update(dt);
-      p2Vrm.update(dt);
+      // Update AnimationMixers + VRM Spring Bones + Real-time Foot Grounding!
+      p1Anim.update(dt, { ground: p1Ground, allowLift: p1AllowLift, floorY: 0 });
+      p2Anim.update(dt, { ground: p2Ground, allowLift: p2AllowLift, floorY: 0 });
+
+      // Track grounded contact shadows right underneath each fighter's hips/feet on the floor!
+      p1Shadow.position.set(p1Vrm.scene.position.x, 0.016, p1Vrm.scene.position.z);
+      p1Shadow.scale.setScalar(Math.max(0.45, 1 - p1Vrm.scene.position.y * 0.45));
+      p2Shadow.position.set(p2Vrm.scene.position.x, 0.016, p2Vrm.scene.position.z);
+      p2Shadow.scale.setScalar(Math.max(0.45, 1 - p2Vrm.scene.position.y * 0.45));
+
       renderer.render(scene, camera);
     };
 
@@ -952,8 +948,16 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       disposed = true;
       window.cancelAnimationFrame(rafId);
       resizeObs.disconnect();
-      disposeVrm(p1Vrm);
-      disposeVrm(p2Vrm);
+      if (p1Anim) {
+        const v1 = p1Anim.vrm;
+        p1Anim.dispose();
+        disposeVrm(v1);
+      }
+      if (p2Anim) {
+        const v2 = p2Anim.vrm;
+        p2Anim.dispose();
+        disposeVrm(v2);
+      }
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
         mount.removeChild(renderer.domElement);
@@ -963,7 +967,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
 
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
-      {/* Crisp aspect-preserving HD anime stadium backdrop */}
       <img
         src={STAGE_BG_URL}
         alt="Tournament Arena"
@@ -971,10 +974,8 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
       />
       <div className="absolute inset-0 bg-gradient-to-b from-slate-950/60 via-transparent to-slate-950/88" />
 
-      {/* Live 60fps Three.js + @pixiv/three-vrm 3D Slap Competition Canvas */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Anime Radial Speed Lines Overlay */}
       <div
         ref={speedLinesRef}
         className="absolute inset-0 opacity-0 transition-opacity duration-75"
@@ -986,7 +987,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         }}
       />
 
-      {/* Impact White-Gold Hitstop Flash */}
       <div
         ref={flashRef}
         className="absolute inset-0 opacity-0"
@@ -1044,7 +1044,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         </div>
       )}
 
-      {/* Pre-Slap Chalk Powder Ritual Callout */}
       {chalkBadge && !banner.visible && (
         <div className="absolute inset-x-0 top-[18%] flex justify-center z-20">
           <div className="slam-in broadcast-plate-gold chamfer-sm px-4 py-1 text-xs font-bold tracking-[0.22em] uppercase text-amber-300">
@@ -1053,7 +1052,6 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         </div>
       )}
 
-      {/* Arcade Slap Impact Callout Banner */}
       {banner.visible && (
         <div className="absolute inset-x-3 top-[16%] flex flex-col items-center text-center slam-in z-20">
           <div

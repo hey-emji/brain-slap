@@ -7,6 +7,7 @@ import { StoreModal } from './components/StoreModal';
 import { FIGHTERS, getFighterById } from './data/fighters';
 import { audioEngine } from './engine/audioEngine';
 import { preloadVrmModel } from './engine/vrmPoses';
+import { preloadAnimationLibrary } from './engine/vrmRetargeter';
 import { exitNativeApp, useAndroidBackButton } from './hooks/useAndroidBackButton';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
 import { loadProfile, saveProfile, type PlayerProfile } from './services/storage';
@@ -26,8 +27,9 @@ export const App: React.FC = () => {
 
   const viewport = useViewportMetrics();
 
-  // Preload player's 3D VRM model + rival model right on boot for snappy arena transitions
+  // Preload player's 3D VRM model + rival model + shared CC0 mocap library right on boot
   useEffect(() => {
+    preloadAnimationLibrary();
     const active = getFighterById(profile.fighterId);
     preloadVrmModel(active.vrmUrl);
     const other = FIGHTERS.find((f) => f.vrmUrl !== active.vrmUrl);
