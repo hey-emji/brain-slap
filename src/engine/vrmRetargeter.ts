@@ -1,13 +1,15 @@
 /**
  * Humanoid VRM Animation Retargeter & Foot-Grounding Utility
  *
- * Retargets the CC0 Quaternius Universal Animation Library (AnimationLibrary.glb)
- * onto any VRM 0.x or VRM 1.0 humanoid avatar (full body + all fingers + hips root motion).
+ * Retargets 29 CC0 artist-authored human motion-capture clips from Mesh2Motion
+ * (public/animations/m2m/*.glb, CC0 1.0 Universal) onto any VRM 0.x or VRM 1.0
+ * humanoid avatar (full body + all 30 finger bones + grounded hips root motion).
  * Retargeting math adapted from norio/ecctrl-vrm (MIT License).
  */
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   VRMHumanBoneParentMap,
   VRMRequiredHumanBoneName,
@@ -15,85 +17,133 @@ import {
   type VRMHumanBoneName,
 } from '@pixiv/three-vrm';
 
-export const ANIMATION_LIBRARY_URL = '/animations/AnimationLibrary.glb';
-const REST_POSE_CLIP_NAME = 'A_TPose';
+const REST_POSE_CLIP_NAME = 'Rest_Pose';
+const M2M_BASE = '/animations/m2m/';
 
-export const SOURCE_BONE_TO_HUMAN_BONE: Record<string, VRMHumanBoneName> = {
-  'DEF-hips': 'hips',
-  'DEF-spine001': 'spine',
-  'DEF-spine002': 'chest',
-  'DEF-spine003': 'upperChest',
-  'DEF-neck': 'neck',
-  'DEF-head': 'head',
-  'DEF-shoulderL': 'leftShoulder',
-  'DEF-upper_armL': 'leftUpperArm',
-  'DEF-forearmL': 'leftLowerArm',
-  'DEF-handL': 'leftHand',
-  'DEF-shoulderR': 'rightShoulder',
-  'DEF-upper_armR': 'rightUpperArm',
-  'DEF-forearmR': 'rightLowerArm',
-  'DEF-handR': 'rightHand',
-  'DEF-thighL': 'leftUpperLeg',
-  'DEF-shinL': 'leftLowerLeg',
-  'DEF-footL': 'leftFoot',
-  'DEF-toeL': 'leftToes',
-  'DEF-thighR': 'rightUpperLeg',
-  'DEF-shinR': 'rightLowerLeg',
-  'DEF-footR': 'rightFoot',
-  'DEF-toeR': 'rightToes',
-  'DEF-thumb01L': 'leftThumbMetacarpal',
-  'DEF-thumb02L': 'leftThumbProximal',
-  'DEF-thumb03L': 'leftThumbDistal',
-  'DEF-f_index01L': 'leftIndexProximal',
-  'DEF-f_index02L': 'leftIndexIntermediate',
-  'DEF-f_index03L': 'leftIndexDistal',
-  'DEF-f_middle01L': 'leftMiddleProximal',
-  'DEF-f_middle02L': 'leftMiddleIntermediate',
-  'DEF-f_middle03L': 'leftMiddleDistal',
-  'DEF-f_ring01L': 'leftRingProximal',
-  'DEF-f_ring02L': 'leftRingIntermediate',
-  'DEF-f_ring03L': 'leftRingDistal',
-  'DEF-f_pinky01L': 'leftLittleProximal',
-  'DEF-f_pinky02L': 'leftLittleIntermediate',
-  'DEF-f_pinky03L': 'leftLittleDistal',
-  'DEF-thumb01R': 'rightThumbMetacarpal',
-  'DEF-thumb02R': 'rightThumbProximal',
-  'DEF-thumb03R': 'rightThumbDistal',
-  'DEF-f_index01R': 'rightIndexProximal',
-  'DEF-f_index02R': 'rightIndexIntermediate',
-  'DEF-f_index03R': 'rightIndexDistal',
-  'DEF-f_middle01R': 'rightMiddleProximal',
-  'DEF-f_middle02R': 'rightMiddleIntermediate',
-  'DEF-f_middle03R': 'rightMiddleDistal',
-  'DEF-f_ring01R': 'rightRingProximal',
-  'DEF-f_ring02R': 'rightRingIntermediate',
-  'DEF-f_ring03R': 'rightRingDistal',
-  'DEF-f_pinky01R': 'rightLittleProximal',
-  'DEF-f_pinky02R': 'rightLittleIntermediate',
-  'DEF-f_pinky03R': 'rightLittleDistal',
+/** Map from our clean typed GameClipName -> Mesh2Motion CC0 GLB filename */
+const CLIP_FILE_MAP: Record<string, string> = {
+  [REST_POSE_CLIP_NAME]: 'rest-pose.glb',
+  Idle_Relaxed: 'idle-a.glb',
+  Idle_FoldArms: 'idle-foldarms.glb',
+  Idle_Fighter: 'fighting-idle.glb',
+  Idle_Talking: 'idle-talking.glb',
+  Idle_Hurt: 'idle-hurt.glb',
+  Walk: 'walk.glb',
+  Walk_Formal: 'walk-formal.glb',
+  Jog: 'jog.glb',
+  Prep_Clap: 'clapping.glb',
+  Prep_PowerUp: 'power-up.glb',
+  Prep_Hype: 'angry.glb',
+  Slap_Double: 'one-hand-slash-combo.glb',
+  Slap_Power: 'two-handed-horizontal-swing.glb',
+  Slap_Cross: 'dual-wield-cross-slash.glb',
+  Slap_Flurry: 'dual-wield-combo.glb',
+  Slap_Skybreaker: 'jump-attack.glb',
+  React_Stung: 'hit-head.glb',
+  React_Stagger: 'hit-knockback.glb',
+  React_Dizzy: 'dizzy.glb',
+  React_Brush: 'idle-shakeoff.glb',
+  React_Taunt: 'reject.glb',
+  React_Insult: 'insult.glb',
+  KO_Fall: 'death-a.glb',
+  KO_Spin: 'death-spin-rm.glb',
+  Victory: 'victory.glb',
+  Victory_Pump: 'victory-fist-pump.glb',
+  Dance: 'dance-body-roll.glb',
+  Backflip: 'backflip.glb',
 };
 
 export const GAME_CLIP_NAMES = [
-  'Idle_Loop',
-  'Idle_Talking_Loop',
-  'Walk_Loop',
-  'Walk_Formal_Loop',
-  'Jog_Fwd_Loop',
-  'Crouch_Idle_Loop',
-  'PickUp_Table',
-  'Interact',
-  'Hit_Head',
-  'Hit_Chest',
-  'Death01',
-  'Dance_Loop',
-  'Jump_Start',
-  'Jump_Land',
-  'Roll',
+  'Idle_Relaxed',
+  'Idle_FoldArms',
+  'Idle_Fighter',
+  'Idle_Talking',
+  'Idle_Hurt',
+  'Walk',
+  'Walk_Formal',
+  'Jog',
+  'Prep_Clap',
+  'Prep_PowerUp',
+  'Prep_Hype',
+  'Slap_Forehand',
+  'Slap_Backhand',
+  'Slap_Double',
+  'Slap_Power',
+  'Slap_Cross',
+  'Slap_Flurry',
+  'Slap_Skybreaker',
+  'React_Stung',
+  'React_Stagger',
+  'React_Dizzy',
+  'React_Brush',
+  'React_Taunt',
+  'React_Insult',
+  'KO_Fall',
+  'KO_Spin',
+  'Victory',
+  'Victory_Pump',
+  'Dance',
+  'Backflip',
 ] as const;
 
 export type GameClipName = (typeof GAME_CLIP_NAMES)[number];
 
-const SOURCE_HIPS_BONE = 'DEF-hips';
+export const SOURCE_BONE_TO_HUMAN_BONE: Record<string, VRMHumanBoneName> = {
+  pelvis: 'hips',
+  spine_01: 'spine',
+  spine_02: 'chest',
+  spine_03: 'upperChest',
+  neck_01: 'neck',
+  head: 'head',
+  clavicle_l: 'leftShoulder',
+  upperarm_l: 'leftUpperArm',
+  lowerarm_l: 'leftLowerArm',
+  hand_l: 'leftHand',
+  clavicle_r: 'rightShoulder',
+  upperarm_r: 'rightUpperArm',
+  lowerarm_r: 'rightLowerArm',
+  hand_r: 'rightHand',
+  thigh_l: 'leftUpperLeg',
+  calf_l: 'leftLowerLeg',
+  foot_l: 'leftFoot',
+  ball_l: 'leftToes',
+  thigh_r: 'rightUpperLeg',
+  calf_r: 'rightLowerLeg',
+  foot_r: 'rightFoot',
+  ball_r: 'rightToes',
+  thumb_01_l: 'leftThumbMetacarpal',
+  thumb_02_l: 'leftThumbProximal',
+  thumb_03_l: 'leftThumbDistal',
+  index_01_l: 'leftIndexProximal',
+  index_02_l: 'leftIndexIntermediate',
+  index_03_l: 'leftIndexDistal',
+  middle_01_l: 'leftMiddleProximal',
+  middle_02_l: 'leftMiddleIntermediate',
+  middle_03_l: 'leftMiddleDistal',
+  ring_01_l: 'leftRingProximal',
+  ring_02_l: 'leftRingIntermediate',
+  ring_03_l: 'leftRingDistal',
+  pinky_01_l: 'leftLittleProximal',
+  pinky_02_l: 'leftLittleIntermediate',
+  pinky_03_l: 'leftLittleDistal',
+  thumb_01_r: 'rightThumbMetacarpal',
+  thumb_02_r: 'rightThumbProximal',
+  thumb_03_r: 'rightThumbDistal',
+  index_01_r: 'rightIndexProximal',
+  index_02_r: 'rightIndexIntermediate',
+  index_03_r: 'rightIndexDistal',
+  middle_01_r: 'rightMiddleProximal',
+  middle_02_r: 'rightMiddleIntermediate',
+  middle_03_r: 'rightMiddleDistal',
+  ring_01_r: 'rightRingProximal',
+  ring_02_r: 'rightRingIntermediate',
+  ring_03_r: 'rightRingDistal',
+  pinky_01_r: 'rightLittleProximal',
+  pinky_02_r: 'rightLittleIntermediate',
+  pinky_03_r: 'rightLittleDistal',
+};
+
+const SOURCE_HIPS_BONE = 'pelvis';
 const REQUIRED_BONES = new Set<VRMHumanBoneName>(Object.values(VRMRequiredHumanBoneName));
 
 interface RetargetTarget {
@@ -135,10 +185,44 @@ interface RetargetContext {
 
 let sharedClipsPromise: Promise<THREE.AnimationClip[]> | null = null;
 
+/**
+ * Loads all 29 Mesh2Motion CC0 animation GLBs in parallel (~1.9 MB total),
+ * using Three.js's built-in MeshoptDecoder, and slices crisp standalone
+ * Slap_Forehand and Slap_Backhand clips from the upright 1-hand slash combo.
+ */
 export function loadSharedAnimationLibrary(): Promise<THREE.AnimationClip[]> {
   if (!sharedClipsPromise) {
-    const loader = new GLTFLoader();
-    sharedClipsPromise = loader.loadAsync(ANIMATION_LIBRARY_URL).then((gltf) => gltf.animations);
+    sharedClipsPromise = (async () => {
+      await MeshoptDecoder.ready;
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+
+      const entries = Object.entries(CLIP_FILE_MAP);
+      const loaded = await Promise.all(
+        entries.map(async ([clipName, file]) => {
+          const gltf = await loader.loadAsync(`${M2M_BASE}${file}`);
+          const srcClip = gltf.animations[0];
+          if (!srcClip) return null;
+          const cloned = srcClip.clone();
+          cloned.name = clipName;
+          return cloned;
+        })
+      );
+
+      const clips = loaded.filter((c): c is THREE.AnimationClip => Boolean(c));
+
+      // Slice crisp standalone upright Forehand & Backhand slaps from Slap_Double (1.75s)
+      const doubleClip = clips.find((c) => c.name === 'Slap_Double');
+      if (doubleClip) {
+        // Forehand sweep: 0.00s -> 0.78s (peak cheek contact at ~0.46s)
+        const forehand = THREE.AnimationUtils.subclip(doubleClip, 'Slap_Forehand', 0, 19, 24);
+        // Backhand sweep: 0.75s -> 1.54s (peak cheek contact at ~0.28s)
+        const backhand = THREE.AnimationUtils.subclip(doubleClip, 'Slap_Backhand', 18, 37, 24);
+        clips.push(forehand, backhand);
+      }
+
+      return clips;
+    })();
   }
   return sharedClipsPromise;
 }
@@ -169,7 +253,7 @@ function createSourceRestPoseMap(clips: THREE.AnimationClip[]): SourceRestPose {
     hasRootQuaternion: false,
     positions: new Map(),
     quaternions: new Map(),
-    rootQuaternion: new THREE.Quaternion(),
+    rootQuaternion: new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2),
   };
 
   for (const track of clip.tracks) {
@@ -248,7 +332,6 @@ export function retargetVrmClips(
   vrm: VRM,
   clipNames: readonly string[] = GAME_CLIP_NAMES
 ): Map<string, THREE.AnimationClip> {
-  // Temporarily ensure VRM0 sits at its standard rotateVRM0 orientation (rotation.y = Math.PI)
   const savedRot = vrm.scene.rotation.clone();
   const savedPos = vrm.scene.position.clone();
   vrm.scene.position.set(0, 0, 0);
@@ -300,9 +383,12 @@ export function retargetVrmClips(
     // Scale hip translation proportionally to this VRM's leg/hips height!
     const srcHipsPos = restPose.positions.get(SOURCE_HIPS_BONE);
     const tgtHipsNode = targetMap.get(SOURCE_HIPS_BONE)?.node;
-    const srcHipsH = srcHipsPos ? Math.abs(srcHipsPos.y) || 0.95 : 0.95;
+    // Note: in Blender Z-up pelvis rest pos, height is Z (~0.917m); rotate by rootQuat to read world Y!
+    const srcHipsWorldY = srcHipsPos
+      ? Math.abs(srcHipsPos.clone().applyQuaternion(restPose.rootQuaternion).y) || 0.92
+      : 0.92;
     const tgtHipsH = tgtHipsNode ? Math.abs(tgtHipsNode.position.y) || 0.85 : 0.85;
-    const hipsHeightScale = Math.min(1.3, Math.max(0.55, tgtHipsH / srcHipsH));
+    const hipsHeightScale = Math.min(1.3, Math.max(0.55, tgtHipsH / srcHipsWorldY));
 
     const ctx: RetargetContext = {
       restPose,
@@ -421,7 +507,27 @@ function retargetSingleClip(clip: THREE.AnimationClip, ctx: RetargetContext): TH
         .multiply(targetFrameLocal)
         .multiply(targetRawLocalInv.copy(targetRawRestLocal).invert())
         .multiply(targetParentRestInv.copy(targetParentRestWorld).invert())
-        .toArray(outputValues.get(sb.sourceName)!, f * 4);
+        .normalize();
+
+      const outArr = outputValues.get(sb.sourceName)!;
+      // Hemisphere continuity guard: guarantee shortest-arc slerp with zero 360° flips!
+      if (f > 0) {
+        const prevOff = (f - 1) * 4;
+        const dot =
+          outArr[prevOff] * targetNormalized.x +
+          outArr[prevOff + 1] * targetNormalized.y +
+          outArr[prevOff + 2] * targetNormalized.z +
+          outArr[prevOff + 3] * targetNormalized.w;
+        if (dot < 0) {
+          targetNormalized.set(
+            -targetNormalized.x,
+            -targetNormalized.y,
+            -targetNormalized.z,
+            -targetNormalized.w
+          );
+        }
+      }
+      targetNormalized.toArray(outArr, f * 4);
     }
   }
 
@@ -435,7 +541,7 @@ function retargetSingleClip(clip: THREE.AnimationClip, ctx: RetargetContext): TH
     outTracks.push(t);
   }
 
-  // Carry over vertical + subtle lateral hips root motion (gives real human weight transfer!)
+  // Carry over vertical + subtle lateral hips root motion (gives genuine human weight transfer!)
   if (hipsPosTrack) {
     const hipsTarget = ctx.targetMap.get(SOURCE_HIPS_BONE);
     const srcRestPos = ctx.restPose.positions.get(SOURCE_HIPS_BONE);
@@ -443,6 +549,9 @@ function retargetSingleClip(clip: THREE.AnimationClip, ctx: RetargetContext): TH
       const posVals = new Float32Array(hipsPosTrack.values.length);
       const delta = new THREE.Vector3();
       const outPos = new THREE.Vector3();
+      // Preserve natural lunge/recoil lean without letting root-motion clips walk off stage
+      const isRootMotion = clip.name === 'KO_Spin' || clip.name === 'React_Stagger';
+      const xzScale = isRootMotion ? 0.35 : 0.55;
       for (let i = 0; i < hipsPosTrack.values.length; i += 3) {
         delta
           .fromArray(hipsPosTrack.values, i)
@@ -450,9 +559,8 @@ function retargetSingleClip(clip: THREE.AnimationClip, ctx: RetargetContext): TH
           .applyQuaternion(ctx.restPose.rootQuaternion)
           .applyQuaternion(ctx.targetSceneRotationInverse)
           .multiplyScalar(ctx.hipsHeightScale);
-        // Keep root motion centered near the slap table (preserve natural Y crouch/weight shift & subtle X/Z lean)
-        delta.x *= 0.45;
-        delta.z *= 0.45;
+        delta.x = THREE.MathUtils.clamp(delta.x * xzScale, -0.45, 0.45);
+        delta.z = THREE.MathUtils.clamp(delta.z * xzScale, -0.45, 0.45);
         outPos.copy(hipsTarget.node.position).add(delta).toArray(posVals, i);
       }
       const pTrack = new THREE.VectorKeyframeTrack(`${hipsTarget.trackName}.position`, hipsPosTrack.times, posVals);
@@ -505,12 +613,10 @@ export function groundVrmFeet(vrm: VRM, soleOffset: number, floorY = 0, allowLif
   if (!Number.isFinite(lowestY)) return;
   const currentSoleY = lowestY - soleOffset;
   if (allowLift) {
-    // Only prevent sinking below the floor (e.g., during jumps or airborne K.O.)
     if (currentSoleY < floorY) {
       vrm.scene.position.y += floorY - currentSoleY;
     }
   } else {
-    // Plant lowest shoe directly onto the floor!
     vrm.scene.position.y += floorY - currentSoleY;
   }
 }

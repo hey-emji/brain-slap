@@ -795,7 +795,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder={currentCat.placeholder}
+                  placeholder="Type your answer..."
                   className="flex-1 min-w-0 text-sm font-bold px-3.5 py-2.5 bg-slate-950 border-2 border-white/25 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#ffe53b]"
                 />
                 <button
@@ -835,9 +835,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <br />
               <strong className="text-rose-400 tracking-wider">{rivalMeta.name}:</strong>{' '}
               {lastExchange.rRes.word} ({lastExchange.rRes.tier} • {lastExchange.rRes.power} PWR)
-            </div>
-            <div className="text-[11px] p-2 bg-amber-400/12 border-l-3 border-amber-400 text-amber-200 font-bold">
-              MYTHIC ANSWERS (89+): {lastExchange.cat.mythicHints.join(' • ')}
             </div>
             <button
               type="button"

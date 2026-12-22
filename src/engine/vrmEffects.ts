@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { VRM, VRMHumanBoneName } from '@pixiv/three-vrm';
-import type { ReactionType } from './voiceEngine';
 
 // ======================================================
 // 1. GENSHIN-STYLE SMOOTH DAMPING UTILITIES
@@ -20,11 +19,6 @@ export function dampVec3(current: THREE.Vector3, target: THREE.Vector3, lambda: 
   const f = 1 - Math.exp(-lambda * dt);
   current.lerp(target, f);
   return current;
-}
-
-function smoothBell(x: number): number {
-  const c = THREE.MathUtils.clamp(x, 0, 1);
-  return c * c * (3 - 2 * c);
 }
 
 // ======================================================
@@ -94,7 +88,7 @@ export class VrmSpringPhysicsDriver {
     for (const joint of mgr.joints) {
       const s = joint.settings as unknown as JointBaseline['joint']['settings'];
       if (!s || !s.gravityDir) continue;
-      // Tuned for natural Genshin-like hair & cloth physics that ALWAYS obey downward gravity!
+      // Tuned for natural hair & cloth physics that ALWAYS obey downward gravity
       s.stiffness = Math.max(0.32, s.stiffness * 0.84);
       s.dragForce = Math.max(0.28, Math.min(0.48, s.dragForce * 0.9));
 
@@ -130,7 +124,7 @@ export class VrmSpringPhysicsDriver {
         .multiplyScalar(item.basePower)
         .add(new THREE.Vector3(breezeX + this.impulse.x, this.impulse.y, breezeZ + this.impulse.z));
 
-      // Real gravity guard: hair & clothes always hang downward, flowing naturally sideways/back on motion!
+      // Real gravity guard: hair & clothes always hang downward, flowing sideways/back on motion
       tmpDir.y = Math.min(-0.55, tmpDir.y);
 
       const mag = tmpDir.length();
@@ -143,107 +137,14 @@ export class VrmSpringPhysicsDriver {
 }
 
 // ======================================================
-// 4. EXACT 2-BONE ANALYTICAL ARM IK (TRUE PHYSICAL CONTACT!)
-//    Zero awkward sideways T-pose stretching — natural bent elbows!
+// 4. WORLD-SPACE CHEEK LOCATOR & OPEN-PALM FINGERS
+//    (Zero robotic IK — pure finger flattening on real mocap!)
 // ======================================================
 
-const _vS = new THREE.Vector3();
-const _vE = new THREE.Vector3();
-const _vW = new THREE.Vector3();
-const _vU = new THREE.Vector3();
-const _vPole = new THREE.Vector3();
-const _vESolved = new THREE.Vector3();
-const _vWSolved = new THREE.Vector3();
-const _vCur = new THREE.Vector3();
-const _vTgt = new THREE.Vector3();
-const _qParent = new THREE.Quaternion();
-const _qParentInv = new THREE.Quaternion();
-const _qDeltaW = new THREE.Quaternion();
-const _qLocalNew = new THREE.Quaternion();
 const _qId = new THREE.Quaternion();
 const _qTmp = new THREE.Quaternion();
 const _eTmp = new THREE.Euler();
 
-/**
- * Solves exact 2-bone analytical arm Inverse Kinematics (upperArm -> lowerArm -> hand)
- * in world space so the character's open palm reaches ANY exact 3D world point
- * (such as the opponent's actual 3D cheek, their own cheek, or their other hand!)
- * with a natural human elbow bend controlled by `poleTargetWorld`.
- */
-export function solveTwoBoneArmIK(
-  vrm: VRM,
-  side: 'right' | 'left',
-  targetWorld: THREE.Vector3,
-  poleTargetWorld: THREE.Vector3,
-  weight = 1
-): void {
-  const w = THREE.MathUtils.clamp(weight, 0, 1);
-  if (w <= 0.001) return;
-
-  const upper = vrm.humanoid.getNormalizedBoneNode(side === 'right' ? 'rightUpperArm' : 'leftUpperArm');
-  const lower = vrm.humanoid.getNormalizedBoneNode(side === 'right' ? 'rightLowerArm' : 'leftLowerArm');
-  const hand = vrm.humanoid.getNormalizedBoneNode(side === 'right' ? 'rightHand' : 'leftHand');
-  if (!upper || !lower || !hand || !upper.parent || !lower.parent) return;
-
-  vrm.scene.updateWorldMatrix(true, true);
-  upper.getWorldPosition(_vS);
-  lower.getWorldPosition(_vE);
-  hand.getWorldPosition(_vW);
-
-  const L1 = _vS.distanceTo(_vE);
-  const L2 = _vE.distanceTo(_vW);
-  if (L1 < 0.02 || L2 < 0.02) return;
-
-  _vU.subVectors(targetWorld, _vS);
-  const rawDist = _vU.length();
-  if (rawDist < 0.001) return;
-  _vU.divideScalar(rawDist);
-
-  // Clamp within anatomical reach (keep 11% organic elbow bend so arms NEVER lock stiffly like a board!)
-  const minD = Math.abs(L1 - L2) + 0.05;
-  const maxD = (L1 + L2) * 0.89;
-  const d = THREE.MathUtils.clamp(rawDist, minD, maxD);
-
-  // Law of cosines for exact elbow bend angle
-  const cosA = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
-  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-
-  // Project pole vector perpendicular to shoulder->target axis
-  _vPole.subVectors(poleTargetWorld, _vS);
-  _vPole.addScaledVector(_vU, -_vPole.dot(_vU));
-  if (_vPole.lengthSq() < 1e-5) {
-    _vPole.set(0, -1, 0);
-    _vPole.addScaledVector(_vU, -_vPole.dot(_vU));
-  }
-  _vPole.normalize();
-
-  _vESolved.copy(_vS).addScaledVector(_vU, L1 * cosA).addScaledVector(_vPole, L1 * sinA);
-  _vWSolved.copy(_vS).addScaledVector(_vU, d);
-
-  // 1. Rotate upperArm so shoulder->elbow aligns with shoulder->E_solved
-  _vCur.subVectors(_vE, _vS).normalize();
-  _vTgt.subVectors(_vESolved, _vS).normalize();
-  _qDeltaW.setFromUnitVectors(_vCur, _vTgt);
-  upper.parent.getWorldQuaternion(_qParent);
-  _qParentInv.copy(_qParent).invert();
-  _qLocalNew.copy(_qParentInv).multiply(_qDeltaW).multiply(_qParent).multiply(upper.quaternion);
-  upper.quaternion.slerp(_qLocalNew, w);
-  upper.updateWorldMatrix(true, true);
-
-  // 2. Rotate lowerArm so elbow->wrist aligns with elbow->W_solved
-  lower.getWorldPosition(_vE);
-  hand.getWorldPosition(_vW);
-  _vCur.subVectors(_vW, _vE).normalize();
-  _vTgt.subVectors(_vWSolved, _vE).normalize();
-  _qDeltaW.setFromUnitVectors(_vCur, _vTgt);
-  lower.parent.getWorldQuaternion(_qParent);
-  _qParentInv.copy(_qParent).invert();
-  _qLocalNew.copy(_qParentInv).multiply(_qDeltaW).multiply(_qParent).multiply(lower.quaternion);
-  lower.quaternion.slerp(_qLocalNew, w);
-  lower.updateWorldMatrix(true, true);
-}
-
-/** Helper to read the fighter's world-space Forward, Right, and Up basis vectors (VRM 0.0 faces -Z locally) */
 export function getVrmBasis(vrm: VRM): {
   forward: THREE.Vector3;
   right: THREE.Vector3;
@@ -254,12 +155,14 @@ export function getVrmBasis(vrm: VRM): {
   vrm.scene.updateWorldMatrix(true, true);
   const q = new THREE.Quaternion();
   vrm.scene.getWorldQuaternion(q);
-  // After VRMUtils.rotateVRM0(vrm), scene local -Z is the character's forward facing direction!
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(q).normalize();
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(forward, up).normalize();
 
-  const chestNode = vrm.humanoid.getRawBoneNode('upperChest') ?? vrm.humanoid.getRawBoneNode('chest') ?? vrm.humanoid.getRawBoneNode('spine');
+  const chestNode =
+    vrm.humanoid.getRawBoneNode('upperChest') ??
+    vrm.humanoid.getRawBoneNode('chest') ??
+    vrm.humanoid.getRawBoneNode('spine');
   const headNode = vrm.humanoid.getRawBoneNode('head');
   const chestPos = new THREE.Vector3();
   const headPos = new THREE.Vector3();
@@ -272,9 +175,8 @@ export function getVrmBasis(vrm: VRM): {
 }
 
 /**
- * Returns the exact world-space 3D position of a fighter's cheek so slapping palms
- * and cheek-holding hands can make genuine millimeter-accurate physical face contact!
- * @param cameraFacingSide +1 for camera-facing cheek on P1, -1 for camera-facing cheek on P2
+ * Returns the exact world-space 3D position of a fighter's camera-facing cheek
+ * for accurate shockwaves, chalk dust bursts, and hit sparks.
  */
 export function getDefenderCheekWorldPos(vrm: VRM, cameraFacingSide: 1 | -1): THREE.Vector3 {
   const { forward, right, headPos } = getVrmBasis(vrm);
@@ -284,10 +186,6 @@ export function getDefenderCheekWorldPos(vrm: VRM, cameraFacingSide: 1 | -1): TH
     .addScaledVector(right, -0.062 * cameraFacingSide)
     .add(new THREE.Vector3(0, 0.045, 0));
 }
-
-// ======================================================
-// 5. OPEN-PALM FINGER CONTROLLER (100% OPEN-HAND SLAPPING!)
-// ======================================================
 
 const RIGHT_FINGERS: VRMHumanBoneName[] = [
   'rightThumbMetacarpal', 'rightThumbProximal', 'rightThumbDistal',
@@ -305,6 +203,10 @@ const LEFT_FINGERS: VRMHumanBoneName[] = [
   'leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal',
 ];
 
+/**
+ * Gently straightens finger bones into an open flat slapping palm on top of
+ * real artist-authored mocap swings (leaving shoulders, elbows, wrists & torso 100% mocap!).
+ */
 export function applyOpenPalmHand(vrm: VRM, side: 'right' | 'left' | 'both', weight = 1): void {
   const w = THREE.MathUtils.clamp(weight, 0, 1);
   if (w <= 0.001) return;
@@ -315,13 +217,13 @@ export function applyOpenPalmHand(vrm: VRM, side: 'right' | 'left' | 'both', wei
       const node = vrm.humanoid.getNormalizedBoneNode(name);
       if (!node) continue;
       if (name.includes('ThumbMetacarpal')) {
-        _eTmp.set(0.08, -0.2 * s, 0.22 * s);
+        _eTmp.set(0.06, -0.18 * s, 0.2 * s);
         _qTmp.setFromEuler(_eTmp);
       } else if (name.includes('IndexProximal')) {
-        _eTmp.set(0, 0.06 * s, 0);
+        _eTmp.set(0, 0.05 * s, 0);
         _qTmp.setFromEuler(_eTmp);
       } else if (name.includes('LittleProximal')) {
-        _eTmp.set(0, -0.08 * s, 0);
+        _eTmp.set(0, -0.07 * s, 0);
         _qTmp.setFromEuler(_eTmp);
       } else {
         _qTmp.copy(_qId);
@@ -334,333 +236,60 @@ export function applyOpenPalmHand(vrm: VRM, side: 'right' | 'left' | 'both', wei
   if (side === 'left' || side === 'both') openList(LEFT_FINGERS, false);
 }
 
-function addBoneEulerOffset(
-  vrm: VRM,
-  bone: VRMHumanBoneName,
-  rx: number,
-  ry: number,
-  rz: number,
-  weight: number
-): void {
-  const node = vrm.humanoid.getNormalizedBoneNode(bone);
-  if (!node || weight <= 0.001) return;
-  _eTmp.set(rx * weight, ry * weight, rz * weight, 'XYZ');
-  _qTmp.setFromEuler(_eTmp);
-  node.quaternion.multiply(_qTmp);
-}
-
-// ======================================================
-// 6. BELIEVABLE HUMAN HAND-PREP RITUALS (IK-DRIVEN!)
-//    Rub palms together | Pop knuckles | Massage wrist
-// ======================================================
-
-export type HandPrepStyle = 'rub' | 'knuckles' | 'massage';
+const _vSh = new THREE.Vector3();
+const _vHd = new THREE.Vector3();
+const _vArm = new THREE.Vector3();
+const _vUp = new THREE.Vector3(0, 1, 0);
+const _vAxis = new THREE.Vector3();
+const _qPar = new THREE.Quaternion();
+const _qParInv = new THREE.Quaternion();
+const _qLiftW = new THREE.Quaternion();
+const _qLiftL = new THREE.Quaternion();
 
 /**
- * Animates realistic, believable pre-slap hand preparation using exact 2-Bone Arm IK
- * so both hands meet cleanly in front of the chest with elbows relaxed down!
+ * Gently tilts the real artist-authored mocap swing plane at the shoulder by a small
+ * world-vertical pitch angle so shorter or taller fighters' open palms sweep right across
+ * the opponent's exact cheek height — preserving 100% of the natural mocap elbow & wrist motion.
  */
-export function applyHandPrepIK(
+export function aimSlapSwingAtCheekHeight(
   vrm: VRM,
-  style: HandPrepStyle,
-  phase01: number,
-  weight: number
-): void {
-  const w = THREE.MathUtils.clamp(weight, 0, 1);
-  if (w <= 0.001) return;
-  const p = THREE.MathUtils.clamp(phase01, 0, 1);
-
-  // Subtle natural head glance down toward hands + confident shoulder roll
-  addBoneEulerOffset(vrm, 'head', 0.18, Math.sin(p * Math.PI * 2) * 0.06, 0, w * 0.8);
-  addBoneEulerOffset(vrm, 'spine', 0.06, 0, 0, w * 0.6);
-
-  const { forward, right, up, chestPos } = getVrmBasis(vrm);
-
-  // Natural elbow poles pointing DOWN and slightly OUT/BACK so arms look 100% human!
-  const poleR = chestPos.clone().addScaledVector(right, 0.42).addScaledVector(up, -0.42).addScaledVector(forward, -0.14);
-  const poleL = chestPos.clone().addScaledVector(right, -0.42).addScaledVector(up, -0.42).addScaledVector(forward, -0.14);
-
-  if (style === 'rub') {
-    // 1. RUBBING HANDS TOGETHER BRISKLY (warming up / spreading chalk dust!)
-    const rub = Math.sin(p * Math.PI * 10);
-    const center = chestPos.clone().addScaledVector(forward, 0.29).addScaledVector(up, -0.05);
-    const tgtR = center.clone().addScaledVector(right, 0.025).addScaledVector(forward, rub * 0.032).addScaledVector(up, rub * 0.022);
-    const tgtL = center.clone().addScaledVector(right, -0.025).addScaledVector(forward, -rub * 0.032).addScaledVector(up, -rub * 0.022);
-
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w);
-    solveTwoBoneArmIK(vrm, 'left', tgtL, poleL, w);
-    applyOpenPalmHand(vrm, 'both', w);
-    return;
-  }
-
-  if (style === 'knuckles') {
-    // 2. INTERLACING FINGERS & POPPING KNUCKLES FORWARD!
-    const push = smoothBell(p < 0.35 ? p / 0.35 : p < 0.72 ? 1 : (1 - p) / 0.28);
-    const pulse = p > 0.32 && p < 0.72 ? Math.sin((p - 0.32) * Math.PI * 6) * 0.022 : 0;
-    const fwdDist = 0.24 + push * 0.19 + pulse;
-    const center = chestPos.clone().addScaledVector(forward, fwdDist).addScaledVector(up, -0.04);
-    const tgtR = center.clone().addScaledVector(right, 0.035);
-    const tgtL = center.clone().addScaledVector(right, -0.035);
-
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w);
-    solveTwoBoneArmIK(vrm, 'left', tgtL, poleL, w);
-    return;
-  }
-
-  // 3. MASSAGING / SHAKING OUT SLAPPING WRIST & PALM!
-  const center = chestPos.clone().addScaledVector(forward, 0.28).addScaledVector(up, -0.06);
-  const rubCircle = Math.sin(p * Math.PI * 8) * 0.028;
-  if (p < 0.68) {
-    // Left hand cradles & massages right wrist/palm!
-    const tgtR = center.clone().addScaledVector(right, 0.05);
-    const tgtL = center.clone().addScaledVector(right, 0.015).addScaledVector(forward, -0.03 + rubCircle).addScaledVector(up, 0.02);
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w);
-    solveTwoBoneArmIK(vrm, 'left', tgtL, poleL, w);
-    applyOpenPalmHand(vrm, 'right', w);
-  } else {
-    // Crisp loose wrist shake-out of the slapping hand!
-    const shake = Math.sin((p - 0.68) * Math.PI * 18) * 0.055;
-    const tgtR = center.clone().addScaledVector(right, 0.16 + shake).addScaledVector(up, -0.04 + Math.abs(shake) * 0.5);
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w);
-    applyOpenPalmHand(vrm, 'right', w);
-  }
-}
-
-// ======================================================
-// 7. TRUE FACE-CONTACT OPEN-PALM SLAP IK SOLVER
-//    Hand literally swings smoothly onto the rival's 3D cheek!
-// ======================================================
-
-export type SlapStyle =
-  | 'flick'       // COMMON: Cheeky quick wrist flick onto cheek
-  | 'forehand'    // UNCOMMON: Pro-league wide-arc forehand palm slap
-  | 'backhand'    // RARE: Cross-chest whipping reverse backhand slap
-  | 'tornado'     // EPIC: 360° spinning open-palm tornado slap
-  | 'windmill'    // MYTHIC / Solar Palm: Deep coiled full-weight power slap
-  | 'flurry_r'    // Tekken 100-Palm Rush right-hand face slap
-  | 'flurry_l'    // Tekken 100-Palm Rush left-hand face slap
-  | 'rising';     // Tekken Skybreaker Impact low-to-sky rising uppercut slap!
-
-/** Quadratic Bezier interpolation through exact mid-contact point `B` */
-function evalArc3(
-  A: THREE.Vector3,
-  B: THREE.Vector3,
-  C: THREE.Vector3,
-  u: number
-): THREE.Vector3 {
-  const t = THREE.MathUtils.clamp(u, 0, 1);
-  if (t <= 0.5) {
-    return new THREE.Vector3().lerpVectors(A, B, smoothBell(t * 2));
-  }
-  return new THREE.Vector3().lerpVectors(B, C, smoothBell((t - 0.5) * 2));
-}
-
-/**
- * Drives the attacker's slapping arm via exact 2-Bone Analytical IK so the open palm:
- *   phase 0.00 -> 0.48: coils back naturally with torso rotation (no stiff T-pose!)
- *   phase 0.48 -> 0.66: accelerates cleanly onto `targetCheekWorld` (DIRECT FACE CONTACT at 0.66!)
- *   phase 0.66 -> 1.00: follows through naturally across the body!
- */
-export function applyContactSlapIK(
-  vrm: VRM,
-  style: SlapStyle,
-  targetCheekWorld: THREE.Vector3,
-  phase01: number,
-  weight: number
+  side: 'right' | 'left',
+  targetCheekY: number,
+  weight = 1
 ): void {
   const w = THREE.MathUtils.clamp(weight, 0, 1);
   if (w <= 0.001) return;
 
-  const p = THREE.MathUtils.clamp(phase01, 0, 1);
-  const windK = p < 0.48 ? smoothBell(p / 0.48) : 1 - smoothBell((p - 0.48) / 0.18);
-  const strikeK = p < 0.48 ? 0 : smoothBell((p - 0.48) / 0.18);
-  const followK = p < 0.66 ? 0 : smoothBell((p - 0.66) / 0.34);
+  const upper = vrm.humanoid.getNormalizedBoneNode(side === 'right' ? 'rightUpperArm' : 'leftUpperArm');
+  const hand = vrm.humanoid.getNormalizedBoneNode(side === 'right' ? 'rightHand' : 'leftHand');
+  if (!upper || !hand || !upper.parent) return;
 
-  const isLeft = style === 'flurry_l';
-  const side: 'right' | 'left' = isLeft ? 'left' : 'right';
-  const s = isLeft ? -1 : 1;
+  vrm.scene.updateWorldMatrix(true, true);
+  upper.getWorldPosition(_vSh);
+  hand.getWorldPosition(_vHd);
+  _vArm.subVectors(_vHd, _vSh);
+  const armLen = _vArm.length();
+  if (armLen < 0.12) return;
 
-  // Full-body athletic kinetic chain: hips -> spine -> chest -> clavicle shoulder!
-  const coilYaw =
-    style === 'backhand'
-      ? 0.44
-      : style === 'flick'
-      ? -0.24
-      : style === 'windmill'
-      ? -0.66
-      : -0.48;
-  const followYaw = style === 'backhand' ? -0.48 : style === 'flick' ? 0.26 : 0.54;
-  const curTorsoY = THREE.MathUtils.lerp(coilYaw * windK, followYaw, strikeK) * s;
+  const curElev = Math.asin(THREE.MathUtils.clamp(_vArm.y / armLen, -0.95, 0.95));
+  const desiredElev = Math.asin(THREE.MathUtils.clamp((targetCheekY - _vSh.y) / armLen, -0.85, 0.92));
+  const deltaAngle = THREE.MathUtils.clamp(desiredElev - curElev, -0.35, 0.98) * w;
+  if (Math.abs(deltaAngle) < 0.01) return;
 
-  addBoneEulerOffset(vrm, 'hips', 0.04 * strikeK, curTorsoY * 0.28, 0, w * 0.85);
-  addBoneEulerOffset(vrm, 'spine', style === 'rising' ? 0.16 * windK - 0.14 * strikeK : 0.08 * strikeK, curTorsoY * 0.4, 0, w);
-  addBoneEulerOffset(vrm, 'chest', style === 'rising' ? 0.12 * windK - 0.12 * strikeK : 0.06 * strikeK, curTorsoY * 0.5, 0, w);
-  addBoneEulerOffset(vrm, isLeft ? 'leftShoulder' : 'rightShoulder', 0, curTorsoY * 0.26, 0, w * 0.8);
-  // Eyes stay locked onto rival's cheek!
-  addBoneEulerOffset(vrm, 'head', -0.04, -curTorsoY * 0.78, 0, w * 0.85);
+  _vAxis.crossVectors(_vArm, _vUp);
+  if (_vAxis.lengthSq() < 1e-5) return;
+  _vAxis.normalize();
 
-  const { forward, right, up, chestPos } = getVrmBasis(vrm);
-
-  // Compute exact 3 keyframe 3D waypoints: WINDUP -> EXACT CHEEK CONTACT -> FOLLOW-THROUGH!
-  let windPos: THREE.Vector3;
-  let followPos: THREE.Vector3;
-  const contactPos = targetCheekWorld.clone();
-
-  if (style === 'flick') {
-    windPos = chestPos.clone().addScaledVector(right, 0.34).addScaledVector(forward, 0.18).addScaledVector(up, 0.1);
-    followPos = contactPos.clone().addScaledVector(right, -0.2).addScaledVector(forward, 0.04);
-  } else if (style === 'backhand') {
-    // Crosses tucked across left shoulder -> whips outward back-of-palm RIGHT across rival's cheek!
-    windPos = chestPos.clone().addScaledVector(right, -0.24).addScaledVector(forward, 0.24).addScaledVector(up, 0.08);
-    followPos = contactPos.clone().addScaledVector(right, 0.34).addScaledVector(forward, -0.04).addScaledVector(up, 0.06);
-  } else if (style === 'rising') {
-    // Low near knee -> uppercut open palm straight UP through rival's cheek into the sky!
-    windPos = chestPos.clone().addScaledVector(right, 0.26).addScaledVector(forward, 0.06).addScaledVector(up, -0.38);
-    followPos = contactPos.clone().addScaledVector(up, 0.44).addScaledVector(forward, 0.08);
-  } else if (style === 'windmill') {
-    // Deep dramatic coil back-and-up -> full-body sweeping palm right across cheek!
-    windPos = chestPos.clone().addScaledVector(right, 0.44).addScaledVector(forward, -0.18).addScaledVector(up, 0.18);
-    followPos = contactPos.clone().addScaledVector(right, -0.34).addScaledVector(forward, -0.04).addScaledVector(up, -0.06);
-  } else if (style === 'flurry_r' || style === 'flurry_l') {
-    windPos = chestPos.clone().addScaledVector(right, 0.36 * s).addScaledVector(forward, 0.06).addScaledVector(up, 0.1);
-    followPos = contactPos.clone().addScaledVector(right, -0.24 * s).addScaledVector(forward, 0.02);
-  } else {
-    // Classic Forehand & Tornado: coiled athletic stance -> sweeping arc directly across rival's cheek!
-    windPos = chestPos.clone().addScaledVector(right, 0.42).addScaledVector(forward, -0.12).addScaledVector(up, 0.06);
-    followPos = contactPos.clone().addScaledVector(right, -0.3).addScaledVector(forward, 0.02).addScaledVector(up, -0.04);
-  }
-
-  // Smoothly interpolate the 3D hand target along the exact trajectory passing THROUGH contactPos at p = 0.66!
-  const handTarget = new THREE.Vector3();
-  if (p < 0.48) {
-    const startReady = chestPos.clone().addScaledVector(right, 0.22 * s).addScaledVector(forward, 0.14).addScaledVector(up, -0.08);
-    handTarget.lerpVectors(startReady, windPos, windK);
-  } else if (p < 0.66) {
-    // Mid-arc sweeps slightly wide out along the slap curve so the hand visibly arcs into the cheek (never straight-line punch!)
-    const u = (p - 0.48) / 0.18;
-    const arcMid = new THREE.Vector3()
-      .lerpVectors(windPos, contactPos, 0.5)
-      .addScaledVector(right, (style === 'backhand' ? -0.14 : 0.16) * s)
-      .addScaledVector(forward, 0.06);
-    handTarget.copy(evalArc3(windPos, arcMid, contactPos, u));
-  } else {
-    handTarget.lerpVectors(contactPos, followPos, followK);
-  }
-
-  // Natural anatomical elbow pole (downward + slightly outward so arm NEVER locks out sideways!)
-  const elbowPole = chestPos
-    .clone()
-    .addScaledVector(right, (style === 'backhand' ? 0.18 : 0.45) * s)
-    .addScaledVector(up, style === 'rising' ? -0.55 : -0.36)
-    .addScaledVector(forward, -0.16);
-
-  solveTwoBoneArmIK(vrm, side, handTarget, elbowPole, w);
-
-  // Subtle counterbalance guard for the non-slapping hand (tucked naturally near ribs, NEVER outstretched!)
-  const offSide: 'right' | 'left' = isLeft ? 'right' : 'left';
-  const offTarget = chestPos
-    .clone()
-    .addScaledVector(right, -0.22 * s)
-    .addScaledVector(forward, 0.16)
-    .addScaledVector(up, -0.12);
-  const offPole = chestPos
-    .clone()
-    .addScaledVector(right, -0.4 * s)
-    .addScaledVector(up, -0.45)
-    .addScaledVector(forward, -0.18);
-  solveTwoBoneArmIK(vrm, offSide, offTarget, offPole, w * 0.72);
-
-  // Ensure crisp flat open palm on the slapping hand!
-  applyOpenPalmHand(vrm, side, w);
+  _qLiftW.setFromAxisAngle(_vAxis, deltaAngle);
+  upper.parent.getWorldQuaternion(_qPar);
+  _qParInv.copy(_qPar).invert();
+  _qLiftL.copy(_qParInv).multiply(_qLiftW).multiply(_qPar);
+  upper.quaternion.premultiply(_qLiftL);
+  upper.updateWorldMatrix(true, true);
 }
 
 // ======================================================
-// 8. REALISTIC ENEMY SLAP REACTIONS (IK CHEEK-HOLD, TAUNT, BRUSH, DIZZY!)
-// ======================================================
-
-/**
- * Applies natural human reactions on top of grounded mocap using real 2-Bone IK
- * (e.g. literally placing their hand on their stinging cheek!) without stiff outstretched arms.
- */
-export function applyReactionIK(
-  vrm: VRM,
-  reaction: ReactionType,
-  cameraFacingSide: 1 | -1,
-  phase01: number,
-  weight: number
-): void {
-  const w = THREE.MathUtils.clamp(weight, 0, 1);
-  if (w <= 0.001) return;
-  const p = THREE.MathUtils.clamp(phase01, 0, 1);
-  const { forward, right, up, chestPos } = getVrmBasis(vrm);
-
-  const poleR = chestPos.clone().addScaledVector(right, 0.42).addScaledVector(up, -0.45).addScaledVector(forward, -0.16);
-  const poleL = chestPos.clone().addScaledVector(right, -0.42).addScaledVector(up, -0.45).addScaledVector(forward, -0.16);
-
-  if (reaction === 'brush') {
-    // 1. BRUSH IT OFF: subtle smug head shake + casual shoulder brush-off with right hand!
-    const shake = p > 0.18 ? Math.sin((p - 0.18) * Math.PI * 4) * 0.2 * (1 - p * 0.4) : -0.16;
-    addBoneEulerOffset(vrm, 'head', 0.04, shake, -0.06, w);
-    const brushSweep = Math.sin(p * Math.PI * 5) * 0.055;
-    const tgtR = chestPos.clone().addScaledVector(right, -0.1 + brushSweep).addScaledVector(forward, 0.18).addScaledVector(up, 0.06);
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w * 0.88);
-    applyOpenPalmHand(vrm, 'right', w);
-    return;
-  }
-
-  if (reaction === 'taunt') {
-    // 2. DEFIANT TAUNT: snaps chin forward fiercely + natural "bring it on" beckon wave!
-    const snap = p < 0.18 ? -0.35 * (1 - p / 0.18) : 0.05;
-    addBoneEulerOffset(vrm, 'head', -0.06, snap, 0.07, w);
-    addBoneEulerOffset(vrm, 'spine', 0.06, -0.12, 0, w * 0.7);
-    const wave = Math.sin(p * Math.PI * 6) * 0.06;
-    const tgtR = chestPos.clone().addScaledVector(right, 0.18).addScaledVector(forward, 0.34 - wave).addScaledVector(up, 0.12 + wave * 0.5);
-    const tgtL = chestPos.clone().addScaledVector(right, -0.22).addScaledVector(forward, 0.02).addScaledVector(up, -0.22); // hand on hip!
-    solveTwoBoneArmIK(vrm, 'right', tgtR, poleR, w * 0.9);
-    solveTwoBoneArmIK(vrm, 'left', tgtL, poleL, w * 0.85);
-    applyOpenPalmHand(vrm, 'right', w);
-    return;
-  }
-
-  if (reaction === 'stung') {
-    // 3. STUNG & HOLDING CHEEK: head turns away from slap, open palm rises right onto stinging cheek!
-    const holdK = smoothBell(Math.min(1, p / 0.28));
-    addBoneEulerOffset(vrm, 'head', -0.08, -0.42 * (1 - p * 0.3), -0.16, w);
-    addBoneEulerOffset(vrm, 'chest', -0.06, -0.18 * (1 - p * 0.35), 0, w * 0.8);
-    const cheek = getDefenderCheekWorldPos(vrm, cameraFacingSide);
-    const rub = Math.sin(p * Math.PI * 6) * 0.015;
-    const palmOnCheek = cheek.clone().add(new THREE.Vector3(0, rub - 0.02, 0)).addScaledVector(forward, 0.025);
-    const handSide: 'right' | 'left' = cameraFacingSide === 1 ? 'left' : 'right';
-    solveTwoBoneArmIK(vrm, handSide, palmOnCheek, handSide === 'right' ? poleR : poleL, w * holdK);
-    applyOpenPalmHand(vrm, handSide, w * holdK);
-    return;
-  }
-
-  if (reaction === 'dizzy') {
-    // 4. SPUN DIZZY: wobbling head + hand gently up to forehead!
-    const wobX = Math.sin(p * Math.PI * 5) * 0.18;
-    const wobZ = Math.cos(p * Math.PI * 5) * 0.2;
-    addBoneEulerOffset(vrm, 'spine', wobX * 0.35, Math.sin(p * Math.PI * 3) * 0.16, wobZ * 0.4, w * 0.8);
-    addBoneEulerOffset(vrm, 'head', wobX, Math.sin(p * Math.PI * 4) * 0.25, wobZ, w * 0.9);
-    const forehead = chestPos.clone().addScaledVector(up, 0.34).addScaledVector(forward, 0.16).addScaledVector(right, 0.06);
-    solveTwoBoneArmIK(vrm, 'right', forehead, poleR, w * 0.78);
-    applyOpenPalmHand(vrm, 'right', w * 0.8);
-    return;
-  }
-
-  if (reaction === 'stagger') {
-    // 5. HEAVY STAGGER: sharp whiplash recoil -> hunched forward catching breath!
-    const snap = p < 0.28 ? 1 - p / 0.28 : 0;
-    const hunch = p >= 0.28 ? smoothBell((p - 0.28) / 0.32) : 0;
-    const pant = Math.sin(p * Math.PI * 8) * 0.045 * hunch;
-    addBoneEulerOffset(vrm, 'spine', -0.24 * snap + 0.22 * hunch + pant, -0.28 * snap, 0, w * 0.88);
-    addBoneEulerOffset(vrm, 'chest', -0.22 * snap + 0.18 * hunch + pant, -0.34 * snap, 0, w * 0.88);
-    addBoneEulerOffset(vrm, 'head', -0.28 * snap + 0.18 * hunch, -0.62 * snap, -0.18 * snap, w * 0.95);
-  }
-}
-
-// ======================================================
-// 9. 3D CHEEK BRUISE, HANDPRINT, BAND-AID, DIZZY STARS & SWEAT DROPS
+// 5. 3D CHEEK BRUISE, HANDPRINT, BAND-AID, DIZZY STARS & SWEAT DROPS
 // ======================================================
 
 function createSlapMarkTexture(): THREE.CanvasTexture {

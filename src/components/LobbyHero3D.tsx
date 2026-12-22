@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import type { FighterSkin } from '../data/fighters';
 import type { LobbyEmoteSfx } from '../engine/audioEngine';
 import { VrmAnimator } from '../engine/VrmAnimator';
+import { applyOpenPalmHand } from '../engine/vrmEffects';
 import { disposeVrm, loadVrmModel } from '../engine/vrmPoses';
 import {
   createContactShadow,
   loadSharedAnimationLibrary,
+  type GameClipName,
 } from '../engine/vrmRetargeter';
 import { voiceEngine } from '../engine/voiceEngine';
 
@@ -19,6 +21,12 @@ interface LobbyHero3DProps {
   fighter: FighterSkin;
   emote: LobbyEmoteEvent | null;
   onTap: () => void;
+}
+
+function getPersonalityIdle(personality: FighterSkin['personality']): GameClipName {
+  if (personality === 'akira') return 'Idle_FoldArms';
+  if (personality === 'kira') return 'Idle_Fighter';
+  return 'Idle_Relaxed';
 }
 
 export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap }) => {
@@ -35,12 +43,14 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
     if (emote && emote.id > 0) {
       const duration =
         emote.kind === 'victory'
-          ? 2.35
+          ? 2.45
           : emote.kind === 'taunt'
-          ? 2.1
+          ? 2.2
           : emote.kind === 'combo'
-          ? 1.45
-          : 1.6;
+          ? 2.1
+          : emote.kind === 'chalk'
+          ? 1.55
+          : 1.85;
       emoteRuntimeRef.current = { kind: emote.kind, elapsed: 0, stage: 0, duration };
     }
   }, [emote]);
@@ -50,6 +60,7 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
     if (!mount) return;
 
     voiceEngine.preloadFighter(fighter);
+    const idleClip = getPersonalityIdle(fighter.personality);
 
     let disposed = false;
     let rafId = 0;
@@ -151,7 +162,7 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
         loadedVrm.scene.rotation.set(0, Math.PI + (fighter.personality === 'akira' ? -0.14 : 0.14), 0);
         scene.add(loadedVrm.scene);
         animator = new VrmAnimator(loadedVrm, libraryClips, 0.5);
-        animator.play('Idle_Loop', { loop: true, fadeIn: 0 });
+        animator.play(idleClip, { loop: true, fadeIn: 0 });
         animator.update(0.016, { ground: true });
         setLoading(false);
       })
@@ -177,83 +188,71 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
         const blink = elapsed % 4.0 > 3.88 ? 1 : 0;
         const em = emoteRuntimeRef.current;
         let allowLift = false;
+        let postPose: ((v: typeof vrm) => void) | undefined;
 
         if (em) {
           em.elapsed += dt;
           const t = em.elapsed;
 
-          // 100% REAL FULL-BODY MOTION-CAPTURE TAP ANIMATIONS (Natural, fluid, zero robotic twitches!)
+          // 100% REAL FULL-BODY CC0 MOTION-CAPTURE TAP ANIMATIONS
           if (em.kind === 'victory') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Dance_Loop', { loop: true, fadeIn: 0.24, timeScale: 1.08 });
+              animator.play('Dance', { loop: true, fadeIn: 0.24, timeScale: 1.05 });
               animator.addHairWindImpulse(0.9, 0.3, 0.6);
             }
             animator.setExpression({ happy: 0.95, blink });
           } else if (em.kind === 'taunt') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Idle_Talking_Loop', { loop: true, fadeIn: 0.24, timeScale: 1.12 });
+              animator.play('Idle_Talking', { loop: true, fadeIn: 0.24, timeScale: 1.08 });
               animator.addHairWindImpulse(-0.8, 0.2, 0.5);
             }
             animator.setExpression({ happy: 0.62, angry: 0.22, aa: Math.abs(Math.sin(t * 11)) * 0.45, blink });
           } else if (em.kind === 'chalk') {
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('PickUp_Table', { loop: false, fadeIn: 0.2, timeScale: 1.4, clampWhenFinished: true });
+              animator.play('Prep_Clap', { loop: true, fadeIn: 0.18, timeScale: 1.15 });
               animator.addHairWindImpulse(0, 0.2, 0.8);
-            } else if (em.stage === 1 && t >= 0.52) {
-              em.stage = 2;
-              animator.play('Interact', { loop: false, fadeIn: 0.18, timeScale: 1.35, clampWhenFinished: true });
-              animator.addHairWindImpulse(0, 0.3, -1.2);
             }
-            if (t >= 0.65 && t < 1.45) {
-              const e = t - 0.65;
-              const fade = Math.max(0, 1 - e / 0.78);
+            postPose = (v) => applyOpenPalmHand(v, 'both', 0.9);
+            if (t >= 0.28 && t < 1.35) {
+              const e = (t - 0.28) % 0.52;
+              const fade = Math.max(0, 1 - e / 0.5);
               for (const p of chalkPuffs) {
                 p.mesh.visible = fade > 0.05;
-                p.mesh.position.set(p.vx * e * 1.15, 1.06 + p.vy * e * 0.95, 0.34 + p.vz * e * 0.95);
+                p.mesh.position.set(p.vx * e * 1.15, 1.08 + p.vy * e * 0.95, 0.32 + p.vz * e * 0.95);
                 p.mesh.scale.setScalar(p.s0 * (0.75 + e * 2.2));
                 p.mat.opacity = 0.72 * fade;
               }
             }
             animator.setExpression({ angry: 0.45, happy: t > 0.75 ? 0.45 : 0, blink });
           } else if (em.kind === 'combo') {
-            // Dynamic full-body anime combat roll flourish!
-            if (em.stage === 0) {
-              em.stage = 1;
-              animator.play('Roll', { loop: false, fadeIn: 0.16, timeScale: 1.05, clampWhenFinished: true });
-              animator.addHairWindImpulse(1.8, 0.4, 1.2);
-            }
-            animator.setExpression({ angry: 0.75, happy: t > 0.9 ? 0.5 : 0, blink });
-          } else {
-            // Full athletic jump hop with natural parabolic gravity arc & landing!
             allowLift = true;
             if (em.stage === 0) {
               em.stage = 1;
-              animator.play('Jump_Start', { loop: false, fadeIn: 0.16, timeScale: 1.12, clampWhenFinished: true });
-              animator.addHairWindImpulse(0, -1.2, 0.4);
-            } else if (em.stage === 1 && t >= 0.62) {
-              em.stage = 2;
-              animator.play('Jump_Land', { loop: false, fadeIn: 0.14, timeScale: 1.05, clampWhenFinished: true });
-              animator.addHairWindImpulse(0.6, 0.4, 0.6);
+              animator.play('Backflip', { loop: false, fadeIn: 0.16, timeScale: 1.15, clampWhenFinished: true });
+              animator.addHairWindImpulse(1.8, 0.4, 1.2);
             }
-            const hopPhase = Math.max(0, Math.min(1, (t - 0.16) / 0.56));
-            const hopY = t > 0.16 && t < 0.72 ? Math.sin(hopPhase * Math.PI) * 0.32 : 0;
-            vrm.scene.position.y = hopY;
-            shadow.scale.setScalar(Math.max(0.5, 1 - hopY * 0.7));
-            animator.setExpression({ happy: 0.72, blink });
+            animator.setExpression({ angry: 0.75, happy: t > 0.9 ? 0.65 : 0, blink });
+          } else {
+            if (em.stage === 0) {
+              em.stage = 1;
+              animator.play('Victory_Pump', { loop: false, fadeIn: 0.2, timeScale: 1.1, clampWhenFinished: true });
+              animator.addHairWindImpulse(0.6, 0.3, 0.6);
+            }
+            animator.setExpression({ happy: 0.85, blink });
           }
 
           if (t >= em.duration) {
             emoteRuntimeRef.current = null;
             shadow.scale.setScalar(1);
             vrm.scene.position.y = 0;
-            animator.play('Idle_Loop', { loop: true, fadeIn: 0.38 });
+            animator.play(idleClip, { loop: true, fadeIn: 0.36 });
           }
         } else {
-          if (animator.activeClip !== 'Idle_Loop') {
-            animator.play('Idle_Loop', { loop: true, fadeIn: 0.38 });
+          if (animator.activeClip !== idleClip) {
+            animator.play(idleClip, { loop: true, fadeIn: 0.36 });
           }
           shadow.scale.setScalar(1);
           animator.setExpression({
@@ -268,6 +267,7 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ fighter, emote, onTap 
           allowLift,
           floorY: 0,
           ambientWind: em ? 1.45 : 0.9,
+          postMixerPose: postPose,
         });
         ring.rotation.z = elapsed * 0.42;
       }
