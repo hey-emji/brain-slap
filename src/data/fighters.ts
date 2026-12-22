@@ -1,7 +1,11 @@
+export type FighterPersonality = 'ryo' | 'kira' | 'akira';
+
 export interface FighterSkin {
   id: string;
   name: string;
   title: string;
+  tagline: string;
+  personality: FighterPersonality;
   accent: string;
   badgeBg: string;
   price: number;
@@ -24,39 +28,47 @@ export const FIGHTERS: FighterSkin[] = [
     id: 'ryo',
     name: 'RYO',
     title: 'Solar Striker',
-    accent: '#fbbf24',
+    tagline: 'Calm stance. Heavy palm.',
+    personality: 'ryo',
+    accent: '#ffc400',
     badgeBg: '#78350f',
     price: 0,
     vrmUrl: '/models/ryo.vrm',
-    auraHex: 0xfacc15,
+    auraHex: 0xffc400,
     rimHex: 0x38bdf8
   },
   {
     id: 'kira',
     name: 'KIRA',
     title: 'Volt Prodigy',
-    accent: '#22d3ee',
+    tagline: 'Fast wit. Faster hands.',
+    personality: 'kira',
+    accent: '#00e5ff',
     badgeBg: '#164e63',
     price: 0,
     vrmUrl: '/models/kira.vrm',
-    auraHex: 0x38bdf8,
+    auraHex: 0x00e5ff,
     rimHex: 0x60a5fa
   },
   {
     id: 'akira',
     name: 'AKIRA',
     title: 'Street Queen',
-    accent: '#fb923c',
+    tagline: 'Zero mercy at the table.',
+    personality: 'akira',
+    accent: '#ff476c',
     badgeBg: '#7c2d12',
     price: 90,
     vrmUrl: '/models/akira.vrm',
-    auraHex: 0xf43f5e,
+    auraHex: 0xff2a55,
     rimHex: 0xc084fc
   },
   {
     id: 'ryo_blaze',
     name: 'AZURE RYO',
     title: 'Frost Dragon',
+    tagline: 'Ice-cold counter slapper.',
+    personality: 'ryo',
     accent: '#38bdf8',
     badgeBg: '#0c4a6e',
     price: 140,
@@ -68,22 +80,26 @@ export const FIGHTERS: FighterSkin[] = [
     id: 'kira_nova',
     name: 'NOVA KIRA',
     title: 'Starlight',
+    tagline: 'Unpredictable rare-word ace.',
+    personality: 'kira',
     accent: '#f472b6',
     badgeBg: '#831843',
     price: 180,
     vrmUrl: '/models/kira.vrm',
     auraHex: 0xf472b6,
-    rimHex: 0xfacc15
+    rimHex: 0xffc400
   },
   {
     id: 'akira_crimson',
     name: 'CRIMSON AKIRA',
     title: 'Red Overlord',
-    accent: '#f43f5e',
+    tagline: 'Undisputed slap champion.',
+    personality: 'akira',
+    accent: '#ff2a55',
     badgeBg: '#881337',
     price: 240,
     vrmUrl: '/models/akira.vrm',
-    auraHex: 0xef4444,
+    auraHex: 0xff2a55,
     rimHex: 0xfb923c
   }
 ];

@@ -22,6 +22,17 @@ import {
   type RoundSubmissionPayload
 } from '../services/multiplayer';
 import type { DiscoveredWord, PlayerProfile } from '../services/storage';
+import {
+  BackChevronIcon,
+  BoltIcon,
+  CoinIcon,
+  RefreshIcon,
+  SlapHandIcon,
+  SoundOffIcon,
+  SoundOnIcon,
+  TimerIcon,
+  TrophyIcon,
+} from './GameIcons';
 import type { StartDuelOptions } from './LobbyView';
 import { SlapArena3D, type SlapSequenceEvent } from './SlapArena3D';
 
@@ -38,6 +49,7 @@ interface ArenaViewProps {
 }
 
 const MAX_HP = 150;
+const ROUND_SECONDS = 10;
 
 export const ArenaView: React.FC<ArenaViewProps> = ({
   options,
@@ -70,7 +82,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     }
     const r = rngRef.current;
     const playerF = getFighterById(profile.fighterId);
-    // Prefer picking a rival with a different 3D VRM model so both fighters look distinct!
     const distinctModel = FIGHTERS.filter((f) => f.vrmUrl !== playerF.vrmUrl);
     const pool = distinctModel.length > 0 ? distinctModel : FIGHTERS.filter((f) => f.id !== profile.fighterId);
     const chosen = pool[Math.floor(r() * pool.length)] ?? FIGHTERS[2];
@@ -79,8 +90,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const [round, setRound] = useState(1);
   const [catOffset, setCatOffset] = useState(0);
-  const [phase, setPhase] = useState<'typing' | 'waiting' | 'anim' | 'recap' | 'ko'>('typing');
-  const [timeLeft, setTimeLeft] = useState(10);
+  // Start cleanly on 'loading' (VS Splash Curtain) -> 'intro' (3D Fighter Intros) -> 'typing'!
+  const [phase, setPhase] = useState<'loading' | 'intro' | 'typing' | 'waiting' | 'anim' | 'recap' | 'ko'>('loading');
+  const [loadPct, setLoadPct] = useState(18);
+  const [timeLeft, setTimeLeft] = useState(ROUND_SECONDS);
   const [answerText, setAnswerText] = useState('');
   const [p1Hp, setP1Hp] = useState(MAX_HP);
   const [p2Hp, setP2Hp] = useState(MAX_HP);
@@ -133,15 +146,24 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     return id;
   }, []);
 
+  // Smooth visual progress bar while VS Loading Curtain is up
+  useEffect(() => {
+    if (phase !== 'loading') return;
+    const iv = window.setInterval(() => {
+      setLoadPct((prev) => (prev < 92 ? prev + 7 : prev));
+    }, 120);
+    return () => window.clearInterval(iv);
+  }, [phase]);
+
   // Intercept Android Back button inside Arena: show Leave Match confirm modal instead of exiting!
   useEffect(() => {
     backInterceptorRef.current = () => {
-      if (phase === 'ko') {
+      if (phase === 'ko' || phase === 'loading') {
         clearScheduledTimers();
         onExit();
         return true;
       }
-      audioEngine.pop();
+      audioEngine.back();
       setShowLeaveConfirm((open) => !open);
       return true;
     };
@@ -226,7 +248,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const runSlapExchange = useCallback(
     (pRes: EvaluatedAnswer, rRes: EvaluatedAnswer, cat: TriviaCategory) => {
       clearScheduledTimers();
-      // Drop soft keyboard immediately so the player sees the FULL 3D Slap Competition animation!
       inputRef.current?.blur();
       setPhase('anim');
       setLastExchange({ pRes, rRes, cat });
@@ -244,7 +265,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       const pPwr = pRes.valid ? pRes.power : 0;
       const rPwr = rRes.valid ? rRes.power : 0;
 
-      // Duplicate answer or exact power tie -> 3D Clash over chalk bowl!
       if ((pRes.valid && rRes.valid && pRes.key === rRes.key) || pPwr === rPwr) {
         setRoundEmojis((prev) => [...prev, pRes.key === rRes.key ? '🤝' : '⚖️']);
         slapIdRef.current += 1;
@@ -289,12 +309,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
             : '✋'
           : '🤕'
       ]);
-
-      // Audio cues timed cleanly to wind-up + whip + contact!
-      if (tier === 'MYTHIC' || tier === 'EPIC' || isKO) {
-        scheduleTimeout(() => audioEngine.ultCharge(), 420);
-      }
-      scheduleTimeout(() => audioEngine.whoosh(), 1140);
 
       slapIdRef.current += 1;
       setActiveSlap({
@@ -342,18 +356,28 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     [bestPwr, bestWord, clearScheduledTimers, finalizeKO, recordDiscovery, scheduleTimeout]
   );
 
-  // Demo Ult Showcase Mode (auto-plays a Mythic K.O.!)
-  useEffect(() => {
+  // Called when both 3D VRM fighters are ready -> smoothly reveal the 3D Fighter Intro!
+  const handleModelsReady = useCallback(() => {
+    setLoadPct(100);
+    scheduleTimeout(() => {
+      setPhase((curr) => (curr === 'loading' ? 'intro' : curr));
+    }, 320);
+  }, [scheduleTimeout]);
+
+  // Called when the 3D Fighter Intro finishes (or player taps Skip) -> begin Round 1!
+  const handleIntroComplete = useCallback(() => {
     if (options.mode === 'demo') {
       const pRes: EvaluatedAnswer = { valid: true, key: 'axolotl', word: 'AXOLOTL', power: 96, tier: 'MYTHIC' };
       const rRes: EvaluatedAnswer = { valid: true, key: 'dog', word: 'DOG', power: 11, tier: 'COMMON' };
       hpRef.current = { p1: MAX_HP, p2: 60 };
       setP2Hp(60);
       setP2GhostHp(60);
-      scheduleTimeout(() => runSlapExchange(pRes, rRes, CATEGORIES[0]), 650);
+      runSlapExchange(pRes, rRes, CATEGORIES[0]);
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    setTimeLeft(ROUND_SECONDS);
+    setPhase('typing');
+  }, [options.mode, runSlapExchange]);
 
   const tryResolveLiveRound = useCallback(
     (cat: TriviaCategory) => {
@@ -380,7 +404,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         if (nextR > round) {
           setActiveSlap(null);
           setAnswerText('');
-          setTimeLeft(10);
+          setTimeLeft(ROUND_SECONDS);
           setRound(nextR);
           setPhase('typing');
         }
@@ -388,7 +412,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     });
   }, [isLive, options.liveRoom, round, currentCat, tryResolveLiveRound]);
 
-  // Countdown Timer (paused while Leave Match confirmation is open!)
+  // Countdown Timer (ONLY ticks during 'typing' after VS loading + 3D Intro complete!)
   useEffect(() => {
     if (phase !== 'typing' || showLeaveConfirm) return;
     const iv = window.setInterval(() => {
@@ -417,8 +441,12 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           }
           return 0;
         }
-        if (prev <= 4) audioEngine.tick();
-        return prev - 1;
+        const nextVal = prev - 1;
+        if (nextVal <= 5) {
+          audioEngine.tick(nextVal);
+          if (nextVal <= 3) void haptics.light();
+        }
+        return nextVal;
       });
     }, 1000);
     return () => window.clearInterval(iv);
@@ -439,6 +467,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (phase !== 'typing') return;
+    audioEngine.pop();
     const pRes = evaluateAnswer(answerText, currentCat, currentModifier, crowdOverrides);
     if (isLive && options.liveRoom && options.localPeer) {
       inputRef.current?.blur();
@@ -457,10 +486,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   };
 
   const handleNextRound = () => {
-    audioEngine.pop();
+    audioEngine.confirm();
     setActiveSlap(null);
     setAnswerText('');
-    setTimeLeft(10);
+    setTimeLeft(ROUND_SECONDS);
     const nextRound = round + 1;
     setRound(nextRound);
     setPhase('typing');
@@ -475,10 +504,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     const res = await runRewardedAction(profile.adFree, (pct) => setAdProgress(pct));
     setAdProgress(null);
     if (res.completed) {
-      audioEngine.pop();
+      audioEngine.confirm();
       setRerollUsed(true);
       setCatOffset((o) => o + 1);
-      setTimeLeft(10);
+      setTimeLeft(ROUND_SECONDS);
       setAnswerText('');
     }
   };
@@ -497,6 +526,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   };
 
   const handleResetMatch = () => {
+    audioEngine.confirm();
     clearScheduledTimers();
     setActiveSlap(null);
     hpRef.current = { p1: MAX_HP, p2: MAX_HP };
@@ -513,19 +543,19 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     setDoubledReward(false);
     setCopiedShare(false);
     setAnswerText('');
-    setTimeLeft(10);
-    setPhase('typing');
+    setTimeLeft(ROUND_SECONDS);
+    setPhase('intro');
   };
 
   const shareText =
-    `⚡ BRAIN SLAP! ${
+    `BRAIN SLAP! ${
       options.mode === 'daily'
         ? `(Daily ${seedStr})`
         : options.mode === 'friend' || options.mode === 'live'
         ? `(Code ${seedStr})`
         : ''
     }\n` +
-    `${p2Hp <= 0 ? '🏆 SLAP K.O.!!' : '💀 KNOCKED OUT'} in ${round} Rd${round > 1 ? 's' : ''} • ${roundEmojis.join(' ')}\n` +
+    `${p2Hp <= 0 ? 'SLAP K.O.!!' : 'KNOCKED OUT'} in ${round} Rd${round > 1 ? 's' : ''} • ${roundEmojis.join(' ')}\n` +
     (bestWord ? `Best Slap: ${bestWord} (${bestPwr} PWR)\n` : '') +
     `Can you out-weird me?`;
 
@@ -533,6 +563,9 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
   const p2Pct = Math.max(0, (p2Hp / MAX_HP) * 100);
   const p1GhostPct = Math.max(0, (p1GhostHp / MAX_HP) * 100);
   const p2GhostPct = Math.max(0, (p2GhostHp / MAX_HP) * 100);
+  const timerPct = Math.max(0, (timeLeft / ROUND_SECONDS) * 100);
+  const isDangerTime = phase === 'typing' && timeLeft <= 3;
+  const isWarnTime = phase === 'typing' && timeLeft <= 5 && timeLeft > 3;
   const isCompact = viewport.isKeyboardOpen || viewport.isCompact;
 
   return (
@@ -541,109 +574,139 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
       <SlapArena3D
         p1Fighter={playerFighter}
         p2Fighter={rivalMeta.fighter}
+        p2Name={rivalMeta.name}
         activeSlap={activeSlap}
+        playIntro={phase === 'intro'}
         p1KO={p1Hp <= 0}
         p2KO={p2Hp <= 0}
         isKeyboardOpen={isCompact}
+        onModelsReady={handleModelsReady}
+        onIntroComplete={handleIntroComplete}
       />
 
-      {/* SLIM TOP BROADCAST FIGHT HUD (stays crisp & compact even when keyboard is open!) */}
-      <header className={`relative z-20 px-2.5 ${isCompact ? 'pt-1.5' : 'pt-2.5'}`}>
-        <div className="glass-hud rounded-2xl px-2.5 py-2 flex items-center gap-2">
+      {/* DANGER COUNTDOWN SCREEN-EDGE PULSE VIGNETTE (<= 3s!) */}
+      {isDangerTime && (
+        <div className="absolute inset-0 z-10 pointer-events-none danger-vignette" />
+      )}
+
+      {/* TOP BROADCAST FIGHT HUD (Hidden during VS Loading & Intro for pure cinema!) */}
+      {phase !== 'loading' && phase !== 'intro' && (
+        <header className={`relative z-20 px-2.5 ${isCompact ? 'pt-1.5' : 'pt-2.5'}`}>
+          <div className="broadcast-plate chamfer-sm px-2.5 py-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.back();
+                if (phase === 'ko') {
+                  clearScheduledTimers();
+                  onExit();
+                } else {
+                  setShowLeaveConfirm(true);
+                }
+              }}
+              className="w-8 h-8 chamfer-sm bg-slate-900 border border-white/20 hover:border-amber-400 flex items-center justify-center text-white shrink-0 cursor-pointer"
+              aria-label="Leave Match"
+            >
+              <BackChevronIcon className="w-4 h-4" />
+            </button>
+
+            {/* Dual Skewed Arcade HP Bars + Championship Round Plate */}
+            <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <div className="space-y-1 min-w-0">
+                <div className="flex justify-between gap-1.5 text-[10px] font-bold tracking-wider text-white leading-none">
+                  <span className="truncate">{playerFighter.name}</span>
+                  <span className="tabular-nums text-cyan-300 shrink-0">{p1Hp}</span>
+                </div>
+                <div className="h-3 skew-plate bg-slate-950 border border-white/30 overflow-hidden relative">
+                  <div
+                    className="absolute inset-y-0 left-0 bg-amber-300 transition-all duration-500"
+                    style={{ width: `${p1GhostPct}%` }}
+                  />
+                  <div
+                    className="absolute inset-y-0 left-0 bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150"
+                    style={{ width: `${p1Pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="skew-plate px-2 py-0.5 bg-gradient-to-b from-[#ffe53b] to-[#ff8800] border border-[#090d18] text-[#090d18] font-display italic text-[11px] leading-tight shrink-0 shadow">
+                <span className="unskew block">R{round}</span>
+              </div>
+
+              <div className="space-y-1 min-w-0">
+                <div className="flex justify-between gap-1.5 text-[10px] font-bold tracking-wider text-white leading-none">
+                  <span className="tabular-nums text-rose-400 shrink-0">{p2Hp}</span>
+                  <span className="truncate">{rivalMeta.name}</span>
+                </div>
+                <div className="h-3 skew-plate bg-slate-950 border border-white/30 overflow-hidden relative">
+                  <div
+                    className="absolute inset-y-0 right-0 bg-amber-300 transition-all duration-500"
+                    style={{ width: `${p2GhostPct}%` }}
+                  />
+                  <div
+                    className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#ff2a55] to-orange-500 transition-all duration-150"
+                    style={{ width: `${p2Pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="w-8 h-8 chamfer-sm bg-slate-900 border border-white/20 hover:border-cyan-400 flex items-center justify-center text-cyan-300 shrink-0 cursor-pointer"
+              aria-label="Toggle Sound"
+            >
+              {soundOn ? (
+                <SoundOnIcon className="w-4 h-4" />
+              ) : (
+                <SoundOffIcon className="w-4 h-4 text-slate-400" />
+              )}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* SKIP INTRO BUTTON DURING 3D FIGHTER INTRO */}
+      {phase === 'intro' && (
+        <div className="relative z-30 flex justify-end px-3.5 pt-3.5">
           <button
             type="button"
             onClick={() => {
               audioEngine.pop();
-              if (phase === 'ko') {
-                clearScheduledTimers();
-                onExit();
-              } else {
-                setShowLeaveConfirm(true);
-              }
+              handleIntroComplete();
             }}
-            className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs font-black text-white shrink-0 cursor-pointer"
-            aria-label="Leave Match"
+            className="arcade-btn-steel px-3.5 py-1.5 text-[11px] tracking-widest"
           >
-            ←
-          </button>
-
-          {/* Dual Skewed HP Bars + Round Badge */}
-          <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
-            {/* P1 HP */}
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex justify-between gap-1.5 text-[10px] font-black text-white leading-none">
-                <span className="truncate">{playerFighter.name}</span>
-                <span className="tabular-nums text-cyan-300 shrink-0">{p1Hp}</span>
-              </div>
-              <div className="h-3 skew-plate bg-slate-950/90 border border-white/30 overflow-hidden relative rounded-sm">
-                <div
-                  className="absolute inset-y-0 left-0 bg-amber-300 transition-all duration-500"
-                  style={{ width: `${p1GhostPct}%` }}
-                />
-                <div
-                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150"
-                  style={{ width: `${p1Pct}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Center Round Badge */}
-            <div className="px-2 py-0.5 rounded-md bg-gradient-to-b from-amber-400 to-orange-500 border border-amber-200 text-slate-950 font-black italic text-[10px] leading-tight shrink-0">
-              RD {round}
-            </div>
-
-            {/* P2 HP */}
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex justify-between gap-1.5 text-[10px] font-black text-white leading-none">
-                <span className="tabular-nums text-rose-300 shrink-0">{p2Hp}</span>
-                <span className="truncate">{rivalMeta.name}</span>
-              </div>
-              <div className="h-3 skew-plate bg-slate-950/90 border border-white/30 overflow-hidden relative rounded-sm">
-                <div
-                  className="absolute inset-y-0 right-0 bg-amber-300 transition-all duration-500"
-                  style={{ width: `${p2GhostPct}%` }}
-                />
-                <div
-                  className="absolute inset-y-0 right-0 bg-gradient-to-l from-rose-500 to-orange-500 transition-all duration-150"
-                  style={{ width: `${p2Pct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-xs shrink-0 cursor-pointer"
-            aria-label="Toggle Sound"
-          >
-            {soundOn ? '🔊' : '🔇'}
+            SKIP INTRO ▸▸
           </button>
         </div>
-      </header>
+      )}
 
-      {/* BOTTOM KEYBOARD-SAFE COMMAND DOCK (Question + Timer + Input stay 100% visible above keyboard!) */}
+      {/* BOTTOM KEYBOARD-SAFE COMMAND DOCK */}
       <footer className={`relative z-20 px-2.5 ${isCompact ? 'pb-2' : 'pb-3.5'} space-y-1.5`}>
         {phase === 'anim' && activeSlap && (
           <div className="flex justify-center pb-1">
-            <div className="glass-hud px-4 py-1.5 rounded-full border-amber-400/70 text-xs font-black tracking-wide uppercase text-amber-200 slam-in">
+            <div className="broadcast-plate-gold chamfer-sm px-4 py-1.5 text-xs font-bold tracking-wider uppercase text-amber-200 slam-in">
               {activeSlap.attacker === 'clash'
-                ? `🤝 CLASH: "${activeSlap.word}"`
-                : `${activeSlap.tier} ANSWER: "${activeSlap.word}" · ${activeSlap.power} PWR`}
+                ? `CLASH // "${activeSlap.word}"`
+                : `${activeSlap.tier} ANSWER // "${activeSlap.word}" · ${activeSlap.power} PWR`}
             </div>
           </div>
         )}
 
         {phase === 'waiting' && (
-          <div className="glass-hud rounded-2xl p-3 text-center text-xs font-black text-amber-300 slam-in">
-            ⏳ Answer locked! Waiting for {rivalMeta.name}&apos;s slap...
+          <div className="broadcast-plate chamfer-sm p-3 text-center text-xs font-bold tracking-wider uppercase text-amber-300 slam-in">
+            ANSWER LOCKED — WAITING FOR {rivalMeta.name}...
           </div>
         )}
 
         {adProgress !== null && (
-          <div className="glass-hud rounded-2xl p-3 space-y-1.5 slam-in">
-            <div className="text-xs font-black text-center text-white">🎬 Optional Rewarded Ad...</div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div className="broadcast-plate chamfer-sm p-3 space-y-1.5 slam-in">
+            <div className="text-xs font-bold text-center text-white uppercase tracking-wider">
+              Optional Rewarded Boost...
+            </div>
+            <div className="h-2 bg-slate-800 overflow-hidden">
               <div
                 className="h-full bg-amber-400 transition-all duration-150"
                 style={{ width: `${adProgress}%` }}
@@ -652,117 +715,239 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
           </div>
         )}
 
-        {/* UNIFIED QUESTION + TIMER + INPUT DOCK (Guaranteed visible above Android soft keyboard!) */}
+        {/* UNIFIED QUESTION + OBVIOUS FUSE TIMER + INPUT COMMAND DOCK */}
         {phase === 'typing' && (
-          <form onSubmit={handleSubmit} className="glass-hud rounded-2xl p-2.5 space-y-2 border-amber-400/35">
-            {/* Question Header directly attached to the Input Bar */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-[10px] font-black tracking-[0.14em] text-amber-300 uppercase">
-                  <span>RARE ANSWER PROMPT</span>
-                  {options.mode === 'daily' && <span className="text-cyan-300">• DAILY</span>}
-                  {options.mode === 'live' && (
-                    <span className="text-emerald-300">• LIVE {options.liveRoom?.roomCode}</span>
-                  )}
-                  {!rerollUsed && options.mode === 'quick' && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRerollCategory()}
-                      className="ml-auto text-cyan-300 underline cursor-pointer"
-                    >
-                      🔄 Reroll
-                    </button>
-                  )}
-                </div>
-                <div className="anime-title text-base sm:text-lg text-white leading-tight break-words">
-                  {currentCat.title}
-                </div>
-              </div>
-
-              {/* Countdown Timer Ring */}
+          <form
+            onSubmit={handleSubmit}
+            className={`broadcast-plate-gold chamfer-md overflow-hidden transition-colors ${
+              isDangerTime ? 'border-[#ff2a55] shadow-[0_0_24px_rgba(255,42,85,0.5)]' : ''
+            }`}
+          >
+            {/* FULL-WIDTH UNMISSABLE COUNTDOWN FUSE BAR */}
+            <div className="h-2.5 w-full bg-slate-950 border-b border-white/15 relative overflow-hidden">
               <div
-                className={`w-10 h-10 rounded-full border-2 flex items-center justify-center font-black text-sm tabular-nums shrink-0 ${
-                  timeLeft <= 3
-                    ? 'border-rose-400 bg-rose-600 text-white animate-pulse'
-                    : 'border-amber-400 bg-slate-900 text-amber-300'
+                className={`h-full timer-fuse-bar transition-all duration-900 ease-linear ${
+                  isDangerTime
+                    ? 'bg-[#ff2a55]'
+                    : isWarnTime
+                    ? 'bg-amber-400'
+                    : 'bg-cyan-400'
                 }`}
-              >
-                {timeLeft}s
-              </div>
-            </div>
-
-            {/* Active Twist Modifier Badge */}
-            {currentModifier && (
-              <div className="px-2.5 py-1 rounded-lg bg-rose-600/85 border border-rose-300/80 text-[11px] font-black text-white text-center">
-                ⚡ {currentModifier.label}
-              </div>
-            )}
-
-            {/* Answer Input + SLAP Submit */}
-            <div className="flex gap-2">
-              <input
-                ref={inputRef}
-                type="text"
-                enterKeyHint="send"
-                value={answerText}
-                onChange={(e) => setAnswerText(e.target.value)}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder={currentCat.placeholder}
-                className="flex-1 min-w-0 text-sm font-bold px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-white/25 text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
+                style={{ width: `${timerPct}%` }}
               />
-              <button
-                type="submit"
-                className="anime-btn-gold px-5 py-2.5 rounded-xl font-black italic text-sm uppercase tracking-wider shrink-0"
-              >
-                SLAP!
-              </button>
             </div>
 
-            {/* 5-Tier Rarity Legend (auto-collapses while keyboard is open to keep 3D fighters large!) */}
-            {!isCompact && (
-              <div className="flex items-center justify-between px-1 text-[10px] font-black uppercase tracking-wide">
-                <span className="text-slate-400">Common</span>
-                <span className="text-teal-300">Uncommon</span>
-                <span className="text-sky-400">Rare</span>
-                <span className="text-orange-400">Epic</span>
-                <span className="text-amber-300">⚡Mythic 89+</span>
+            <div className="p-2.5 space-y-2">
+              {/* Category Prompt + HUGE Broadcast Countdown Clock */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[10px] font-bold tracking-[0.18em] text-amber-300 uppercase">
+                    <span>RARE PROMPT</span>
+                    {options.mode === 'daily' && <span className="text-cyan-300">// DAILY</span>}
+                    {options.mode === 'live' && (
+                      <span className="text-emerald-300">// LIVE {options.liveRoom?.roomCode}</span>
+                    )}
+                    {!rerollUsed && options.mode === 'quick' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRerollCategory()}
+                        className="ml-auto inline-flex items-center gap-1 text-cyan-300 hover:text-white cursor-pointer"
+                      >
+                        <RefreshIcon className="w-3 h-3" />
+                        <span>REROLL</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="anime-title text-lg sm:text-xl text-white leading-tight break-words mt-0.5">
+                    {currentCat.title}
+                  </div>
+                </div>
+
+                {/* BIG OBVIOUS BROADCAST CLOCK PLATE */}
+                <div
+                  className={`chamfer-sm px-2.5 py-1.5 min-w-[66px] border-2 flex items-center justify-center gap-1 shrink-0 transition-transform ${
+                    isDangerTime
+                      ? 'bg-[#ff2a55] border-[#ffe53b] text-white scale-110 animate-pulse shadow-[0_0_20px_rgba(255,42,85,0.85)]'
+                      : isWarnTime
+                      ? 'bg-amber-400 border-[#090d18] text-[#090d18]'
+                      : 'bg-slate-950 border-cyan-400 text-cyan-300'
+                  }`}
+                >
+                  <TimerIcon className="w-4 h-4 shrink-0" />
+                  <span className="font-display italic text-xl leading-none tabular-nums">
+                    {String(timeLeft).padStart(2, '0')}
+                  </span>
+                </div>
               </div>
-            )}
+
+              {/* Active Twist Modifier Ribbon */}
+              {currentModifier && (
+                <div className="px-2.5 py-1 bg-[#ff2a55]/90 border-l-4 border-[#ffe53b] text-[11px] font-bold uppercase tracking-wider text-white">
+                  TWIST // {currentModifier.label}
+                </div>
+              )}
+
+              {/* Answer Input + Custom Slap Button */}
+              <div className="flex gap-2">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  enterKeyHint="send"
+                  value={answerText}
+                  onChange={(e) => setAnswerText(e.target.value)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder={currentCat.placeholder}
+                  className="flex-1 min-w-0 text-sm font-bold px-3.5 py-2.5 bg-slate-950 border-2 border-white/25 text-white placeholder:text-slate-500 focus:outline-none focus:border-[#ffe53b]"
+                />
+                <button
+                  type="submit"
+                  className="arcade-btn-strike px-5 py-2.5 text-sm inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <SlapHandIcon className="w-4 h-4" />
+                  <span>SLAP!</span>
+                </button>
+              </div>
+
+              {/* 5-Tier Rarity Legend (auto-collapses while keyboard is open) */}
+              {!isCompact && (
+                <div className="flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-widest">
+                  <span className="text-slate-400">Common</span>
+                  <span className="text-teal-300">Uncommon</span>
+                  <span className="text-cyan-300">Rare</span>
+                  <span className="text-orange-400">Epic</span>
+                  <span className="text-amber-300 inline-flex items-center gap-0.5">
+                    <BoltIcon className="w-3 h-3" />
+                    Mythic 89+
+                  </span>
+                </div>
+              )}
+            </div>
           </form>
         )}
 
         {/* Round Recap Card */}
         {phase === 'recap' && lastExchange && (
-          <div className="glass-hud rounded-2xl p-3 space-y-2 slam-in">
-            <div className="text-xs leading-relaxed text-slate-200">
-              <strong className="text-cyan-300">YOU:</strong>{' '}
+          <div className="broadcast-plate chamfer-md p-3 space-y-2.5 slam-in">
+            <div className="text-xs leading-relaxed text-slate-200 font-semibold">
+              <strong className="text-cyan-300 tracking-wider">YOU:</strong>{' '}
               {lastExchange.pRes.valid
                 ? `${lastExchange.pRes.word} (${lastExchange.pRes.tier} • ${lastExchange.pRes.power} PWR)`
                 : lastExchange.pRes.reason}
               <br />
-              <strong className="text-rose-300">{rivalMeta.name}:</strong> {lastExchange.rRes.word}{' '}
-              ({lastExchange.rRes.tier} • {lastExchange.rRes.power} PWR)
+              <strong className="text-rose-400 tracking-wider">{rivalMeta.name}:</strong>{' '}
+              {lastExchange.rRes.word} ({lastExchange.rRes.tier} • {lastExchange.rRes.power} PWR)
             </div>
-            <div className="text-[11px] p-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 font-bold">
-              ⚡ Mythic Answers (89+): {lastExchange.cat.mythicHints.join(' • ')}
+            <div className="text-[11px] p-2 bg-amber-400/12 border-l-3 border-amber-400 text-amber-200 font-bold">
+              MYTHIC ANSWERS (89+): {lastExchange.cat.mythicHints.join(' • ')}
             </div>
             <button
               type="button"
               onClick={handleNextRound}
-              className="anime-btn-gold w-full py-2.5 rounded-xl font-black italic text-sm uppercase tracking-wider"
+              className="arcade-btn-strike w-full py-2.5 text-sm"
             >
-              NEXT ROUND →
+              NEXT ROUND ▸
             </button>
           </div>
         )}
       </footer>
 
-      {/* LEAVE MATCH CONFIRMATION MODAL (Triggered by Android Back Button or ← button!) */}
+      {/* =====================================================
+          HYPE ANIME VS LOADING SCREEN (While 3D VRM Models Load)
+         ===================================================== */}
+      {phase === 'loading' && (
+        <div className="fixed inset-0 z-40 bg-[#060913] flex flex-col justify-between overflow-hidden p-5">
+          {/* Diagonal Anime Arena Split Background */}
+          <div
+            className="absolute inset-0 pointer-events-none opacity-45"
+            style={{
+              background:
+                'linear-gradient(122deg, rgba(0,229,255,0.28) 0%, rgba(0,229,255,0.08) 49.5%, #ffe53b 49.5%, #ffe53b 50.5%, rgba(255,42,85,0.12) 50.5%, rgba(255,42,85,0.32) 100%)',
+            }}
+          />
+
+          {/* Top Broadcast Header */}
+          <div className="relative z-10 text-center pt-4">
+            <div className="inline-block skew-plate px-4 py-1 bg-[#090d18] border-y-2 border-amber-400">
+              <span className="unskew block text-[11px] font-bold tracking-[0.28em] text-amber-300 uppercase">
+                PRO SLAP LEAGUE // MATCHUP
+              </span>
+            </div>
+          </div>
+
+          {/* Center Fighter VS Splash */}
+          <div className="relative z-10 flex flex-col items-center gap-4 my-auto">
+            {/* P1 Card */}
+            <div className="w-full broadcast-plate chamfer-md border-l-4 border-l-cyan-400 p-4 flex items-center gap-3.5 intro-banner-left">
+              <div
+                className="w-14 h-14 chamfer-sm border-2 border-cyan-400 flex items-center justify-center font-display italic text-2xl text-white shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.4)]"
+                style={{ background: `linear-gradient(135deg, ${playerFighter.badgeBg}, #090d18)` }}
+              >
+                {playerFighter.name.slice(0, 2)}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold tracking-[0.22em] text-cyan-300 uppercase">
+                  CHALLENGER // P1
+                </div>
+                <div className="logo-stroke text-2xl text-white leading-none mt-0.5">
+                  {playerFighter.name}
+                </div>
+                <div className="text-xs font-bold text-slate-300 mt-0.5">
+                  {playerFighter.title} — {playerFighter.tagline}
+                </div>
+              </div>
+            </div>
+
+            {/* Bold Slanted VS Emblem */}
+            <div className="slam-in skew-plate px-5 py-1.5 bg-gradient-to-b from-[#ffe53b] to-[#ff8800] border-2 border-[#090d18] shadow-[0_6px_26px_rgba(255,136,0,0.6)]">
+              <span className="unskew block font-display italic text-3xl text-[#090d18] leading-none">
+                VS
+              </span>
+            </div>
+
+            {/* P2 Card */}
+            <div className="w-full broadcast-plate chamfer-md border-r-4 border-r-[#ff2a55] p-4 flex items-center justify-end gap-3.5 text-right intro-banner-right">
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold tracking-[0.22em] text-rose-400 uppercase">
+                  DEFENDING RIVAL // P2
+                </div>
+                <div className="logo-stroke text-2xl text-white leading-none mt-0.5">
+                  {rivalMeta.name}
+                </div>
+                <div className="text-xs font-bold text-slate-300 mt-0.5">
+                  {rivalMeta.fighter.title} — {rivalMeta.fighter.tagline}
+                </div>
+              </div>
+              <div
+                className="w-14 h-14 chamfer-sm border-2 border-[#ff2a55] flex items-center justify-center font-display italic text-2xl text-white shrink-0 shadow-[0_0_20px_rgba(255,42,85,0.4)]"
+                style={{ background: `linear-gradient(135deg, ${rivalMeta.fighter.badgeBg}, #090d18)` }}
+              >
+                {rivalMeta.name.slice(0, 2)}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Loading Progress Bar */}
+          <div className="relative z-10 pb-4 space-y-2">
+            <div className="flex justify-between text-[11px] font-bold tracking-[0.2em] uppercase text-amber-300">
+              <span>CHALKING THE SLAP TABLE...</span>
+              <span className="tabular-nums">{loadPct}%</span>
+            </div>
+            <div className="h-3 skew-plate bg-slate-900 border border-white/25 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-cyan-400 via-[#ffe53b] to-[#ff2a55] transition-all duration-150"
+                style={{ width: `${loadPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LEAVE MATCH CONFIRMATION MODAL */}
       {showLeaveConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="glass-hud rounded-2xl max-w-xs w-full p-5 space-y-4 text-center slam-in">
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="broadcast-plate chamfer-md max-w-xs w-full p-5 space-y-4 text-center slam-in">
             <h3 className="anime-title text-xl text-white">Leave Slap Duel?</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
               Your current match progress will be lost if you return to the Hub.
@@ -774,19 +959,20 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   audioEngine.pop();
                   setShowLeaveConfirm(false);
                 }}
-                className="anime-btn-gold flex-1 py-2.5 rounded-xl text-xs font-black uppercase"
+                className="arcade-btn-strike flex-1 py-2.5 text-xs"
               >
                 Keep Fighting
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  audioEngine.back();
                   clearScheduledTimers();
                   onExit();
                 }}
-                className="anime-btn-dark flex-1 py-2.5 rounded-xl text-xs font-black uppercase text-rose-300"
+                className="arcade-btn-crimson flex-1 py-2.5 text-xs"
               >
-                Exit to Hub
+                Exit Hub
               </button>
             </div>
           </div>
@@ -795,32 +981,44 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
       {/* MATCH K.O. OVERLAY MODAL */}
       {phase === 'ko' && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="glass-hud rounded-2xl max-w-sm w-full p-5 space-y-3.5 text-center slam-in max-h-[90%] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/88 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="broadcast-plate-gold chamfer-lg max-w-sm w-full p-5 space-y-3.5 text-center slam-in max-h-[90%] overflow-y-auto">
             <div
-              className={`inline-block px-3 py-1 rounded-full font-black text-xs uppercase tracking-wider ${
-                p2Hp <= 0 ? 'bg-amber-400 text-slate-950' : 'bg-rose-600 text-white'
+              className={`inline-flex items-center gap-1.5 px-3 py-1 skew-plate font-bold text-xs uppercase tracking-wider ${
+                p2Hp <= 0 ? 'bg-amber-400 text-slate-950' : 'bg-[#ff2a55] text-white'
               }`}
             >
-              {p2Hp <= 0 ? '🏆 KNOCKOUT VICTORY' : '💀 KNOCKED OUT'}
+              <span className="unskew inline-flex items-center gap-1.5">
+                <TrophyIcon className="w-3.5 h-3.5" />
+                {p2Hp <= 0 ? 'KNOCKOUT VICTORY' : 'KNOCKED OUT'}
+              </span>
             </div>
 
-            <h2 className="anime-title text-3xl text-white">
+            <h2 className="logo-stroke text-3xl text-white">
               {p2Hp <= 0 ? 'SLAP K.O.!!' : 'DEFEATED!!'}
             </h2>
 
-            <div className="rounded-xl p-3 bg-slate-900/90 border border-amber-400/40 text-xs font-bold text-slate-200 space-y-1">
-              <div>
-                Duel Purse: <span className="text-amber-300">+🪙 {rewardedCoins.base}</span>
+            <div className="p-3 bg-slate-950/90 border border-amber-400/40 text-xs font-bold text-slate-200 space-y-1">
+              <div className="flex items-center justify-center gap-1.5">
+                <span>Duel Purse:</span>
+                <span className="text-amber-300 inline-flex items-center gap-1">
+                  <CoinIcon className="w-3.5 h-3.5" />+{rewardedCoins.base}
+                </span>
               </div>
               {rewardedCoins.bonus > 0 && (
-                <div>
-                  High-Tier Bonus ({bestWord}):{' '}
-                  <span className="text-amber-300">+🪙 {rewardedCoins.bonus}</span>
+                <div className="flex items-center justify-center gap-1.5">
+                  <span>High-Tier Bonus ({bestWord}):</span>
+                  <span className="text-amber-300 inline-flex items-center gap-1">
+                    <CoinIcon className="w-3.5 h-3.5" />+{rewardedCoins.bonus}
+                  </span>
                 </div>
               )}
-              <div className="pt-1 border-t border-white/15 font-black text-white">
-                Total Earned: +🪙 {(rewardedCoins.base + rewardedCoins.bonus) * (doubledReward ? 2 : 1)}
+              <div className="pt-1 border-t border-white/15 font-bold text-white flex items-center justify-center gap-1.5">
+                <span>Total Earned:</span>
+                <span className="text-amber-300 inline-flex items-center gap-1">
+                  <CoinIcon className="w-4 h-4" />+
+                  {(rewardedCoins.base + rewardedCoins.bonus) * (doubledReward ? 2 : 1)}
+                </span>
               </div>
             </div>
 
@@ -828,13 +1026,13 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleDoubleCoins()}
-                className="anime-btn-dark w-full py-2.5 rounded-xl text-xs font-black uppercase"
+                className="arcade-btn-steel w-full py-2.5 text-xs"
               >
-                {profile.adFree ? '⚡ VIP Instant 2× Coins!' : '🎬 Watch Ad for 2× Coins!'}
+                {profile.adFree ? 'VIP INSTANT 2X COINS' : 'WATCH AD FOR 2X COINS'}
               </button>
             )}
 
-            <pre className="text-left font-mono text-[11px] p-2.5 rounded-xl bg-slate-950/90 border border-white/15 text-slate-200 whitespace-pre-wrap">
+            <pre className="text-left font-mono text-[11px] p-2.5 bg-slate-950/90 border border-white/15 text-slate-200 whitespace-pre-wrap">
               {shareText}
             </pre>
 
@@ -845,18 +1043,18 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 setCopiedShare(true);
                 audioEngine.pop();
               }}
-              className="anime-btn-dark w-full py-2 rounded-xl text-xs font-black uppercase"
+              className="arcade-btn-steel w-full py-2 text-xs"
             >
-              {copiedShare ? '✓ COPIED SHARE CARD!' : '📋 COPY SHARE CARD'}
+              {copiedShare ? 'COPIED SHARE CARD' : 'COPY SHARE CARD'}
             </button>
 
             {showInterstitialBanner && (
-              <div className="rounded-xl p-2.5 bg-slate-900 border border-white/15 text-[11px] font-bold flex items-center justify-between gap-2 text-slate-300">
+              <div className="p-2.5 bg-slate-900 border border-white/15 text-[11px] font-bold flex items-center justify-between gap-2 text-slate-300">
                 <span>Post-match ad slot</span>
                 <button
                   type="button"
                   onClick={onOpenStore}
-                  className="text-amber-300 underline font-black cursor-pointer shrink-0"
+                  className="text-amber-300 underline font-bold cursor-pointer shrink-0"
                 >
                   Remove Ads
                 </button>
@@ -867,16 +1065,19 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <button
                 type="button"
                 onClick={handleResetMatch}
-                className="anime-btn-gold flex-1 py-3 rounded-xl text-xs font-black italic uppercase"
+                className="arcade-btn-strike flex-1 py-3 text-xs"
               >
-                ⚡ REMATCH!
+                REMATCH!
               </button>
               <button
                 type="button"
-                onClick={onExit}
-                className="anime-btn-dark flex-1 py-3 rounded-xl text-xs font-black uppercase"
+                onClick={() => {
+                  audioEngine.back();
+                  onExit();
+                }}
+                className="arcade-btn-steel flex-1 py-3 text-xs"
               >
-                🏠 HUB
+                HUB
               </button>
             </div>
           </div>
