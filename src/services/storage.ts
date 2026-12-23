@@ -1,5 +1,6 @@
 import {
   DEFAULT_AVATAR,
+  sanitizeAvatarConfig,
   type AvatarConfig,
   type SlapMoveId,
   type TauntMoveId,
@@ -96,7 +97,7 @@ export function loadProfile(): PlayerProfile {
       ...DEFAULT_PROFILE,
       ...parsed,
       fighterId: migrateFighterId(parsed.fighterId ?? 'ryo'),
-      avatar: { ...DEFAULT_AVATAR, ...(parsed.avatar ?? {}) },
+      avatar: sanitizeAvatarConfig(parsed.avatar),
       voiceId: validVoice,
       slapMoveId: parsed.slapMoveId ?? 'forehand',
       tauntId: parsed.tauntId ?? 'clap',

@@ -4,9 +4,9 @@ import type { AvatarConfig, SlapMoveId, TauntMoveId, VoicePackId } from '../data
 import type { UltimateId } from '../data/fighters';
 import type { RarityTier } from '../engine/answerValidator';
 import { audioEngine } from '../engine/audioEngine';
-import { createVinylStudioEnv, loadM2MLibrary, type M2MClipName } from '../engine/m2mLibrary';
+import { CC0HumanAvatar, loadCC0HumanBundle } from '../engine/cc0HumanAvatar';
+import { createVinylStudioEnv, type M2MClipName } from '../engine/m2mLibrary';
 import { buildSlapRingStage } from '../engine/slapRingStage';
-import { VinylFighterAvatar } from '../engine/vinylAvatarBuilder';
 import {
   createDimensionSlashes,
   createSlapArcMesh,
@@ -304,8 +304,8 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
 
     let disposed = false;
     let rafId = 0;
-    let p1Av: VinylFighterAvatar | null = null;
-    let p2Av: VinylFighterAvatar | null = null;
+    let p1Av: CC0HumanAvatar | null = null;
+    let p2Av: CC0HumanAvatar | null = null;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x131827);
@@ -326,26 +326,27 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     mount.appendChild(renderer.domElement);
 
     const envTex = createVinylStudioEnv(renderer);
     scene.environment = envTex;
+    scene.environmentIntensity = 0.55;
 
-    scene.add(new THREE.HemisphereLight(0xfff5e4, 0x26314a, 0.88));
-    const keyLight = new THREE.DirectionalLight(0xfff4df, 1.25);
-    keyLight.position.set(1.8, 5.2, 4.0);
+    scene.add(new THREE.HemisphereLight(0xf3f7ff, 0x26314a, 0.75));
+    const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.0);
+    keyLight.position.set(1.8, 5.2, 4.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     scene.add(keyLight);
 
-    const rimLeft = new THREE.DirectionalLight(0x38bdf8, 0.78);
-    rimLeft.position.set(-3.6, 2.5, -2.8);
+    const rimLeft = new THREE.DirectionalLight(0x6bb8ff, 0.9);
+    rimLeft.position.set(-3.6, 2.6, 1.8);
     scene.add(rimLeft);
 
-    const rimRight = new THREE.DirectionalLight(0xff9d42, 0.78);
-    rimRight.position.set(3.6, 2.5, -2.8);
+    const rimRight = new THREE.DirectionalLight(0xffa94d, 1.0);
+    rimRight.position.set(3.6, 2.6, -2.4);
     scene.add(rimRight);
 
     // REAL 3D WRESTLING / SLAP STADIUM RING!
@@ -503,13 +504,21 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
     const resizeObs = new ResizeObserver(handleResize);
     resizeObs.observe(mount);
 
-    void loadM2MLibrary()
-      .then((bundle) => {
+    void loadCC0HumanBundle()
+      .then(async (bundle) => {
         if (disposed) return;
-        p1Av = new VinylFighterAvatar(p1.avatar, bundle, 1);
-        p2Av = new VinylFighterAvatar(p2.avatar, bundle, -1);
+        const a1 = new CC0HumanAvatar(p1.avatar, bundle, 1);
+        const a2 = new CC0HumanAvatar(p2.avatar, bundle, -1);
+        await Promise.all([a1.waitUntilReady(), a2.waitUntilReady()]);
+        if (disposed) {
+          a1.dispose();
+          a2.dispose();
+          return;
+        }
+        p1Av = a1;
+        p2Av = a2;
 
-        // Native Mesh2Motion faces +Z: rotate +PI/2 to face right (+X) and -PI/2 to face left (-X)!
+        // Native rig faces +Z: rotate +PI/2 to face right (+X) and -PI/2 to face left (-X)!
         p1Av.root.position.set(-0.72, 0, 0);
         p2Av.root.position.set(0.72, 0, 0);
         p1Av.root.rotation.set(0, Math.PI / 2 - 0.18, 0);
@@ -524,7 +533,7 @@ export const SlapArena3D: React.FC<SlapArena3DProps> = ({
         callbacksRef.current.onModelsReady?.();
       })
       .catch((err) => {
-        console.error('Arena Vinyl Brawler load failed:', err);
+        console.error('Arena CC0 Fighter load failed:', err);
         callbacksRef.current.onModelsReady?.();
       });
 

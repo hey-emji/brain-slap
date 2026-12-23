@@ -8,7 +8,7 @@ import { LockerModal } from './components/LockerModal';
 import { StoreModal } from './components/StoreModal';
 import type { AvatarConfig, VoicePackId } from './data/avatar';
 import { audioEngine } from './engine/audioEngine';
-import { preloadM2MLibrary } from './engine/m2mLibrary';
+import { preloadCC0HumanBundle } from './engine/cc0HumanAvatar';
 import { voiceEngine } from './engine/voiceEngine';
 import { exitNativeApp, useAndroidBackButton } from './hooks/useAndroidBackButton';
 import { useViewportMetrics } from './hooks/useViewportMetrics';
@@ -31,7 +31,7 @@ export const App: React.FC = () => {
 
   // Preload native CC0 Mesh2Motion animation pack + player's active neural voice pack right at boot!
   useEffect(() => {
-    preloadM2MLibrary();
+    preloadCC0HumanBundle();
     voiceEngine.preloadFighter(profile.voiceId);
   }, [profile.voiceId]);
 

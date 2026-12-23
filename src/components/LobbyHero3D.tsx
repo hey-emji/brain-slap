@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { AvatarConfig, VoicePackId } from '../data/avatar';
 import type { LobbyEmoteSfx } from '../engine/audioEngine';
-import { createVinylStudioEnv, loadM2MLibrary } from '../engine/m2mLibrary';
+import { CC0HumanAvatar, loadCC0HumanBundle } from '../engine/cc0HumanAvatar';
+import { createVinylStudioEnv } from '../engine/m2mLibrary';
 import { buildSlapRingStage } from '../engine/slapRingStage';
-import { VinylFighterAvatar } from '../engine/vinylAvatarBuilder';
 import { voiceEngine } from '../engine/voiceEngine';
 import { createContactShadow } from '../engine/vrmRetargeter';
 
@@ -56,20 +56,20 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ avatar, voiceId, emote
 
     let disposed = false;
     let rafId = 0;
-    let fighter: VinylFighterAvatar | null = null;
+    let fighter: CC0HumanAvatar | null = null;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x131827);
     scene.fog = new THREE.Fog(0x131827, 7.5, 16);
 
     const camera = new THREE.PerspectiveCamera(
-      36,
+      34,
       Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight),
       0.1,
       50
     );
-    camera.position.set(0, 1.38, 3.65);
-    camera.lookAt(0, 0.88, 0);
+    camera.position.set(0, 1.32, 3.85);
+    camera.lookAt(0, 0.92, 0);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -79,25 +79,26 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ avatar, voiceId, emote
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     mount.appendChild(renderer.domElement);
 
     const envTex = createVinylStudioEnv(renderer);
     scene.environment = envTex;
+    scene.environmentIntensity = 0.55;
 
-    scene.add(new THREE.HemisphereLight(0xfff5e4, 0x26314a, 0.85));
-    const key = new THREE.DirectionalLight(0xfff4df, 1.25);
+    scene.add(new THREE.HemisphereLight(0xf3f7ff, 0x26314a, 0.72));
+    const key = new THREE.DirectionalLight(0xfff4e6, 2.05);
     key.position.set(2.2, 4.8, 3.8);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     scene.add(key);
 
-    const rimL = new THREE.DirectionalLight(0x38bdf8, 0.72);
-    rimL.position.set(-3.4, 2.5, -2.8);
+    const rimL = new THREE.DirectionalLight(0x6bb8ff, 0.85);
+    rimL.position.set(-3.4, 2.5, 2.2);
     scene.add(rimL);
 
-    const rimR = new THREE.DirectionalLight(0xffb84d, 0.65);
+    const rimR = new THREE.DirectionalLight(0xffb858, 1.05);
     rimR.position.set(3.4, 2.5, -2.8);
     scene.add(rimR);
 
@@ -150,10 +151,16 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ avatar, voiceId, emote
     resizeObs.observe(mount);
 
     setLoading(true);
-    void loadM2MLibrary()
-      .then((bundle) => {
+    void loadCC0HumanBundle()
+      .then(async (bundle) => {
         if (disposed) return;
-        fighter = new VinylFighterAvatar(avatar, bundle, 1);
+        const av = new CC0HumanAvatar(avatar, bundle, 1);
+        await av.waitUntilReady();
+        if (disposed) {
+          av.dispose();
+          return;
+        }
+        fighter = av;
         fighter.root.rotation.y = 0.14;
         fighter.play('Idle_Relaxed', { loop: true, fadeIn: 0 });
         fighter.setExpression('happy');
@@ -162,7 +169,7 @@ export const LobbyHero3D: React.FC<LobbyHero3DProps> = ({ avatar, voiceId, emote
         setLoading(false);
       })
       .catch((err) => {
-        console.error('Lobby Vinyl Brawler load error:', err);
+        console.error('Lobby CC0 Fighter load error:', err);
         setLoading(false);
       });
 

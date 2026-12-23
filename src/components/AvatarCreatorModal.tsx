@@ -1,13 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
-  ACCESSORY_STYLES,
   AVATAR_PRESETS,
   BOTTOM_STYLES,
-  BROW_STYLES,
   EYE_COLORS,
-  EYE_STYLES,
-  FACIAL_HAIR_STYLES,
   HAIR_COLORS,
   HAIR_STYLES,
   OUTFIT_COLORS,
@@ -21,9 +17,13 @@ import {
   type VoicePackId,
 } from '../data/avatar';
 import { audioEngine } from '../engine/audioEngine';
-import { createVinylStudioEnv, loadM2MLibrary, type M2MLibraryBundle } from '../engine/m2mLibrary';
+import {
+  CC0HumanAvatar,
+  loadCC0HumanBundle,
+  type CC0HumanBundle,
+} from '../engine/cc0HumanAvatar';
+import { createVinylStudioEnv } from '../engine/m2mLibrary';
 import { buildSlapRingStage } from '../engine/slapRingStage';
-import { VinylFighterAvatar } from '../engine/vinylAvatarBuilder';
 import { voiceEngine } from '../engine/voiceEngine';
 import { createContactShadow } from '../engine/vrmRetargeter';
 import { RefreshIcon, SlapHandIcon, SoundOnIcon } from './GameIcons';
@@ -51,16 +51,21 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
   const [voiceId, setVoiceId] = useState<VoicePackId>(initialVoiceId);
   const [tab, setTab] = useState<CreatorTab>('body');
   const [bundleReady, setBundleReady] = useState(false);
+  const [zoomMode, setZoomMode] = useState<'auto' | 'face' | 'body'>('auto');
 
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const bundleRef = useRef<M2MLibraryBundle | null>(null);
-  const avatarRef = useRef<VinylFighterAvatar | null>(null);
+  const bundleRef = useRef<CC0HumanBundle | null>(null);
+  const avatarRef = useRef<CC0HumanAvatar | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const yawRef = useRef(0.18);
   const dragRef = useRef<{ active: boolean; lastX: number }>({ active: false, lastX: 0 });
   const slapTestTimerRef = useRef(0);
+  const focusFaceRef = useRef(false);
 
-  // 1. Mount persistent 3D Vinyl Studio Preview Scene
+  const isFaceView = zoomMode === 'face' || (zoomMode === 'auto' && tab === 'face');
+  focusFaceRef.current = isFaceView;
+
+  // 1. Mount persistent 3D Studio Preview Scene
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -73,45 +78,49 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
-      34,
+      32,
       Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight),
-      0.1,
+      0.08,
       40
     );
-    camera.position.set(0, 1.18, 4.15);
-    camera.lookAt(0, 0.96, 0);
+    camera.position.set(0, 1.12, 3.85);
+    const camLookTarget = new THREE.Vector3(0, 0.94, 0);
+    const desiredCamPos = new THREE.Vector3(0, 1.12, 3.85);
+    const desiredLook = new THREE.Vector3(0, 0.94, 0);
+    const headPos = new THREE.Vector3(0, 1.56, 0);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     mount.appendChild(renderer.domElement);
 
     const envTex = createVinylStudioEnv(renderer);
     scene.environment = envTex;
+    scene.environmentIntensity = 0.55;
 
-    scene.add(new THREE.HemisphereLight(0xfff5e4, 0x26314a, 0.85));
-    const key = new THREE.DirectionalLight(0xfff4df, 1.25);
-    key.position.set(2.2, 4.4, 3.6);
+    scene.add(new THREE.HemisphereLight(0xf3f7ff, 0x26314a, 0.72));
+    const key = new THREE.DirectionalLight(0xfff4e6, 2.0);
+    key.position.set(2.0, 4.2, 3.8);
     key.castShadow = true;
     key.shadow.mapSize.set(512, 512);
     scene.add(key);
 
-    const rimL = new THREE.DirectionalLight(0x38bdf8, 0.72);
-    rimL.position.set(-3.2, 2.2, -2.5);
-    scene.add(rimL);
+    const fill = new THREE.DirectionalLight(0x88b8ff, 0.75);
+    fill.position.set(-3.2, 2.2, 2.6);
+    scene.add(fill);
 
-    const rimR = new THREE.DirectionalLight(0xffb84d, 0.65);
-    rimR.position.set(3.2, 2.2, -2.5);
+    const rimR = new THREE.DirectionalLight(0xffb860, 1.05);
+    rimR.position.set(2.4, 2.6, -3.0);
     scene.add(rimR);
 
     const stage = buildSlapRingStage({ includePodium: false });
     scene.add(stage.group);
 
-    const shadow = createContactShadow(0.46);
+    const shadow = createContactShadow(0.45);
     scene.add(shadow);
 
     const handleResize = () => {
@@ -125,10 +134,19 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
     const obs = new ResizeObserver(handleResize);
     obs.observe(mount);
 
-    void loadM2MLibrary().then((b) => {
+    void loadCC0HumanBundle().then((b) => {
       if (disposed) return;
       bundleRef.current = b;
-      setBundleReady(true);
+      const initialAv = new CC0HumanAvatar(initialAvatar, b, 1);
+      initialAv.root.rotation.y = yawRef.current;
+      initialAv.play('Idle_Relaxed', { loop: true, fadeIn: 0 });
+      initialAv.setExpression('neutral');
+      initialAv.update(0.016, { ground: true, floorY: 0 });
+      scene.add(initialAv.root);
+      avatarRef.current = initialAv;
+      void initialAv.waitUntilReady().then(() => {
+        if (!disposed) setBundleReady(true);
+      });
     });
 
     let lastNow = performance.now();
@@ -140,7 +158,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
       lastNow = now;
       elapsed += dt;
 
-      stage.update(elapsed, 0.15);
+      stage.update(elapsed, 0.12);
 
       const av = avatarRef.current;
       if (av) {
@@ -155,13 +173,32 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
           });
           if (slapTestTimerRef.current === 0) {
             av.play('Idle_Relaxed', { loop: true, fadeIn: 0.25 });
-            av.setExpression('happy');
+            av.setExpression('neutral');
           }
         } else {
-          av.setExpression('happy');
+          av.setExpression('neutral');
           av.update(dt, { ground: true, floorY: 0 });
         }
+
+        // Smooth camera zoom between Face Portrait & Full Body (scales dynamically with fighter height!)
+        const headBone = av.bones.get('head');
+        if (headBone) headBone.getWorldPosition(headPos);
+        if (focusFaceRef.current && slapTestTimerRef.current <= 0) {
+          desiredCamPos.set(0.03, headPos.y + 0.09, 0.82);
+          desiredLook.set(0, headPos.y + 0.09, 0);
+        } else {
+          const totalH = headPos.y + 0.24;
+          const midY = totalH * 0.52;
+          const dist = Math.max(4.25, totalH * 2.55);
+          desiredCamPos.set(0, midY + 0.14, dist);
+          desiredLook.set(0, midY + 0.04, 0);
+        }
       }
+
+      const camLerp = 1 - Math.exp(-12 * dt);
+      camera.position.lerp(desiredCamPos, camLerp);
+      camLookTarget.lerp(desiredLook, camLerp);
+      camera.lookAt(camLookTarget);
       renderer.render(scene, camera);
     };
     rafId = window.requestAnimationFrame(animate);
@@ -184,25 +221,11 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
     };
   }, []);
 
-  // 2. Rebuild live sculpted 3D Vinyl Brawler whenever any slider/option changes (<8ms!)
+  // 2. Zero-flicker real-time morph, joint, color & outfit sync (<1ms for sliders!)
   useEffect(() => {
-    const bundle = bundleRef.current;
-    const scene = sceneRef.current;
-    if (!bundleReady || !bundle || !scene) return;
-
-    if (avatarRef.current) {
-      scene.remove(avatarRef.current.root);
-      avatarRef.current.dispose();
-      avatarRef.current = null;
-    }
-
-    const nextAv = new VinylFighterAvatar(draft, bundle, 1);
-    nextAv.root.rotation.y = yawRef.current;
-    nextAv.play('Idle_Relaxed', { loop: true, fadeIn: 0 });
-    nextAv.setExpression('happy');
-    nextAv.update(0.016, { ground: true, floorY: 0 });
-    scene.add(nextAv.root);
-    avatarRef.current = nextAv;
+    const av = avatarRef.current;
+    if (!av) return;
+    void av.applyConfig(draft);
   }, [bundleReady, draft]);
 
   const patch = <K extends keyof AvatarConfig>(key: K, val: AvatarConfig[K]) => {
@@ -215,8 +238,14 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
     const av = avatarRef.current;
     if (av) {
       slapTestTimerRef.current = 0.88;
-      av.play('Slap_Forehand', { loop: false, fadeIn: 0.08, timeScale: 1.05, forceRestart: true, clampWhenFinished: true });
-      av.triggerImpactSquash(0.45, 1);
+      av.play('Slap_Forehand', {
+        loop: false,
+        fadeIn: 0.08,
+        timeScale: 1.05,
+        forceRestart: true,
+        clampWhenFinished: true,
+      });
+      av.triggerImpactSquash(0.4, 1);
     }
   };
 
@@ -227,7 +256,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[95] bg-[#080c17] flex flex-col overflow-hidden select-none">
-      {/* TOP LIVE 3D VINYL FIGHTER STAGE (44% height, drag to spin 360°!) */}
+      {/* TOP LIVE 3D LIKENESS STAGE (44% height, drag to spin 360°, auto-zooms to Face!) */}
       <div
         className="relative w-full h-[43%] min-h-[250px] shrink-0 overflow-hidden border-b-2 border-amber-400/50"
         onPointerDown={(e) => {
@@ -248,15 +277,33 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
       >
         <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
+        {!bundleReady && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60 pointer-events-none">
+            <div className="broadcast-plate chamfer-sm px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-amber-300 animate-pulse">
+              Loading 3D Likeness Studio...
+            </div>
+          </div>
+        )}
+
         {/* Header Bar */}
         <div className="absolute inset-x-0 top-0 p-3 flex items-center justify-between pointer-events-none">
           <div className="broadcast-plate-gold chamfer-sm px-3 py-1">
             <div className="font-display italic text-xs tracking-wider text-amber-300 uppercase">
-              {isOnboarding ? 'STEP 1 // CREATE YOUR FIGHTER' : '3D FIGHTER STUDIO'}
+              {isOnboarding ? 'STEP 1 // BUILD YOUR LIKENESS' : '3D FIGHTER STUDIO'}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.pop();
+                setZoomMode((z) => (z === 'face' || (z === 'auto' && tab === 'face') ? 'body' : 'face'));
+              }}
+              className="broadcast-plate chamfer-sm px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-200 hover:text-white cursor-pointer"
+            >
+              {isFaceView ? 'Full Body' : 'Zoom Face'}
+            </button>
             <button
               type="button"
               onClick={handleRandomize}
@@ -271,7 +318,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
               className="arcade-btn-strike px-2.5 py-1.5 text-[10px] inline-flex items-center gap-1"
             >
               <SlapHandIcon className="w-3.5 h-3.5" />
-              <span>Test Slap</span>
+              <span>Slap</span>
             </button>
           </div>
         </div>
@@ -315,6 +362,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
             type="button"
             onClick={() => {
               audioEngine.pop();
+              setZoomMode('auto');
               setTab(id);
             }}
             className={`py-2.5 text-[11px] font-display italic tracking-wider uppercase transition cursor-pointer ${
@@ -373,13 +421,14 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
               </div>
             </div>
 
-            {/* REAL-TIME BODY SLIDERS */}
+            {/* REAL-TIME SCULPTED BODY SLIDERS */}
             <div className="grid grid-cols-1 gap-3 bg-slate-950/75 border border-white/10 p-3">
               {[
                 { key: 'weight' as const, label: 'Body Weight', left: 'Skinny', right: 'Heavy' },
                 { key: 'muscle' as const, label: 'Muscle Build', left: '0 Muscle', right: 'Jacked' },
-                { key: 'height' as const, label: 'Height', left: 'Compact', right: 'Tall' },
-                { key: 'handSize' as const, label: 'Slap Hand Size', left: 'Big', right: 'Giant' },
+                { key: 'height' as const, label: 'Height', left: 'Short', right: 'Tall' },
+                { key: 'age' as const, label: 'Age', left: 'Young', right: 'Mature' },
+                { key: 'handSize' as const, label: 'Slap Hand Size', left: 'Natural', right: 'Heavy Palm' },
               ].map((sl) => (
                 <div key={sl.key} className="space-y-1">
                   <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
@@ -435,7 +484,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
               <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
                 Hairstyle
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {HAIR_STYLES.map((h) => (
                   <button
                     key={h.id}
@@ -456,152 +505,88 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
               </div>
             </div>
 
-            {/* Hair Color */}
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Hair Color
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {HAIR_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.pop();
-                      patch('hairColor', hex);
-                    }}
-                    className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                      draft.hairColor === hex ? 'border-amber-400 scale-115' : 'border-white/25'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Eyes & Eye Color */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Hair Color & Eye Color */}
+            <div className="grid grid-cols-1 gap-3">
               <div className="space-y-1.5">
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                  Eye Style
+                  Hair &amp; Brow Color
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {EYE_STYLES.map((e) => (
+                <div className="flex flex-wrap gap-2">
+                  {HAIR_COLORS.map((hex) => (
                     <button
-                      key={e.id}
+                      key={hex}
                       type="button"
                       onClick={() => {
                         audioEngine.pop();
-                        patch('eyeStyle', e.id);
+                        patch('hairColor', hex);
                       }}
-                      className={`py-1.5 text-[10px] font-bold uppercase border cursor-pointer ${
-                        draft.eyeStyle === e.id
-                          ? 'bg-cyan-400/20 border-cyan-400 text-white'
-                          : 'bg-slate-950 border-white/15 text-slate-300'
+                      className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
+                        draft.hairColor === hex ? 'border-amber-400 scale-115' : 'border-white/25'
                       }`}
-                    >
-                      {e.label}
-                    </button>
+                      style={{ backgroundColor: hex }}
+                    />
                   ))}
                 </div>
               </div>
+
               <div className="space-y-1.5">
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                  Eyebrows
+                  Eye Color
                 </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {BROW_STYLES.map((b) => (
+                <div className="flex flex-wrap gap-2">
+                  {EYE_COLORS.map((hex) => (
                     <button
-                      key={b.id}
+                      key={hex}
                       type="button"
                       onClick={() => {
                         audioEngine.pop();
-                        patch('browStyle', b.id);
+                        patch('eyeColor', hex);
                       }}
-                      className={`py-1.5 text-[10px] font-bold uppercase border cursor-pointer ${
-                        draft.browStyle === b.id
-                          ? 'bg-cyan-400/20 border-cyan-400 text-white'
-                          : 'bg-slate-950 border-white/15 text-slate-300'
+                      className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
+                        draft.eyeColor === hex ? 'border-amber-400 scale-115' : 'border-white/25'
                       }`}
-                    >
-                      {b.label}
-                    </button>
+                      style={{ backgroundColor: hex }}
+                    />
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Eye Color
+            {/* REAL SCULPTED FACIAL LIKENESS MORPHS */}
+            <div className="grid grid-cols-1 gap-3 bg-slate-950/75 border border-white/10 p-3">
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-300">
+                Sculpt Your Face Likeness
               </div>
-              <div className="flex flex-wrap gap-2">
-                {EYE_COLORS.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.pop();
-                      patch('eyeColor', hex);
-                    }}
-                    className={`w-7 h-7 rounded-full border-2 cursor-pointer ${
-                      draft.eyeColor === hex ? 'border-amber-400 scale-115' : 'border-white/25'
-                    }`}
-                    style={{ backgroundColor: hex }}
+              {[
+                { key: 'jawWidth' as const, label: 'Jaw Width', left: 'Narrow', right: 'Strong' },
+                { key: 'chinShape' as const, label: 'Chin', left: 'Soft', right: 'Prominent' },
+                { key: 'cheekbones' as const, label: 'Cheekbones', left: 'Flat', right: 'Defined' },
+                { key: 'eyeSize' as const, label: 'Eye Size', left: 'Smaller', right: 'Larger' },
+                { key: 'eyeTilt' as const, label: 'Eye Tilt', left: 'Down', right: 'Upturned' },
+                { key: 'noseWidth' as const, label: 'Nose Width', left: 'Slim', right: 'Broad' },
+                { key: 'noseLength' as const, label: 'Nose Length', left: 'Short', right: 'Long' },
+                { key: 'lipFullness' as const, label: 'Lips', left: 'Thin', right: 'Full' },
+                { key: 'mouthWidth' as const, label: 'Mouth Width', left: 'Narrow', right: 'Wide' },
+              ].map((sl) => (
+                <div key={sl.key} className="space-y-0.5">
+                  <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
+                    <span className="text-white">{sl.label}</span>
+                    <span className="text-cyan-300 tabular-nums">{draft[sl.key]}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={draft[sl.key]}
+                    onChange={(e) => patch(sl.key, Number(e.target.value))}
+                    className="w-full accent-cyan-400 cursor-pointer"
                   />
-                ))}
-              </div>
-            </div>
-
-            {/* Facial Hair & Accessories */}
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Facial Hair &amp; Face
-              </div>
-              <div className="grid grid-cols-5 gap-1">
-                {FACIAL_HAIR_STYLES.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.pop();
-                      patch('facialHair', f.id);
-                    }}
-                    className={`py-1.5 text-[9px] font-bold uppercase border cursor-pointer ${
-                      draft.facialHair === f.id
-                        ? 'bg-amber-400/20 border-amber-400 text-white'
-                        : 'bg-slate-950 border-white/15 text-slate-300'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Accessories
-              </div>
-              <div className="grid grid-cols-5 gap-1">
-                {ACCESSORY_STYLES.map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => {
-                      audioEngine.pop();
-                      patch('accessory', a.id);
-                    }}
-                    className={`py-1.5 text-[9px] font-bold uppercase border cursor-pointer ${
-                      draft.accessory === a.id
-                        ? 'bg-cyan-400/20 border-cyan-400 text-white'
-                        : 'bg-slate-950 border-white/15 text-slate-300'
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                ))}
-              </div>
+                  <div className="flex justify-between text-[9px] font-semibold text-slate-500 uppercase">
+                    <span>{sl.left}</span>
+                    <span>{sl.right}</span>
+                  </div>
+                </div>
+              ))}
             </div>
           </>
         )}
@@ -651,9 +636,9 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
             </div>
 
             {/* Bottoms */}
-            <div className="space-y-1.5">
+            <div className={`space-y-1.5 ${draft.topStyle === 'dress' ? 'opacity-40 pointer-events-none' : ''}`}>
               <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Bottoms
+                Bottoms {draft.topStyle === 'dress' ? '(Covered by Dress)' : ''}
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {BOTTOM_STYLES.map((b) => (
@@ -697,7 +682,7 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
               <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
                 Footwear
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {SHOE_STYLES.map((s) => (
                   <button
                     key={s.id}
@@ -799,13 +784,13 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
         )}
       </div>
 
-      {/* FOOTER SAVE / ENTER CTA */}
-      <div className="p-3 bg-[#0d1324] border-t border-white/15 flex gap-2 shrink-0">
-        {onCancel && !isOnboarding && (
+      {/* FOOTER ACTION BAR */}
+      <div className="p-3 bg-[#0d1324] border-t border-white/15 flex items-center gap-2 shrink-0">
+        {!isOnboarding && onCancel && (
           <button
             type="button"
             onClick={() => {
-              audioEngine.back();
+              audioEngine.pop();
               onCancel();
             }}
             className="arcade-btn-steel px-4 py-3 text-xs"
@@ -819,9 +804,9 @@ export const AvatarCreatorModal: React.FC<AvatarCreatorModalProps> = ({
             audioEngine.confirm();
             onSave({ ...draft, name: draft.name.trim() || 'STRIKER' }, voiceId);
           }}
-          className="arcade-btn-strike flex-1 py-3 text-sm"
+          className="flex-1 arcade-btn-primary py-3 text-sm tracking-wider"
         >
-          {isOnboarding ? 'SAVE FIGHTER & ENTER ARENA!' : 'SAVE FIGHTER'}
+          {isOnboarding ? 'ENTER THE SLAP RING!' : 'SAVE FIGHTER'}
         </button>
       </div>
     </div>

@@ -1,22 +1,21 @@
 import type { UltimateId } from './fighters';
 
 export type GenderBody = 'masculine' | 'feminine' | 'neutral';
+
 export type HairStyleId =
-  | 'spiky'
-  | 'mohawk'
-  | 'afro'
-  | 'ponytail'
-  | 'bob'
-  | 'curly'
-  | 'undercut'
+  | 'short02'
+  | 'short04'
+  | 'bob02'
+  | 'bob01'
+  | 'long01'
+  | 'ponytail01'
+  | 'braid01'
+  | 'afro01'
   | 'bald';
-export type EyeStyleId = 'hero' | 'fierce' | 'wide' | 'chill';
-export type BrowStyleId = 'thick' | 'arched' | 'sharp' | 'chill';
-export type FacialHairId = 'none' | 'mustache' | 'beard' | 'goatee' | 'bandage';
-export type AccessoryId = 'none' | 'shades' | 'headband' | 'wristwraps' | 'cap';
-export type TopStyleId = 'hoodie' | 'vest' | 'tank' | 'varsity' | 'tee';
-export type BottomStyleId = 'joggers' | 'shorts' | 'cargo';
-export type ShoeStyleId = 'sneakers' | 'boots' | 'hightops';
+
+export type TopStyleId = 'hoodie' | 'tshirt' | 'shirt' | 'jacket' | 'dress';
+export type BottomStyleId = 'jeans' | 'shorts' | 'skirt';
+export type ShoeStyleId = 'shoes' | 'boots';
 
 export type VoicePackId =
   | 'ryo'
@@ -32,22 +31,33 @@ export type TauntMoveId = 'clap' | 'power' | 'backflip' | 'dance';
 export interface AvatarConfig {
   name: string;
   gender: GenderBody;
-  /** 0 (very skinny) -> 50 (average) -> 100 (heavy/chubby) */
+  /** 0 (very skinny) -> 50 (average) -> 100 (heavy/full-figured) */
   weight: number;
-  /** 0 (zero muscle) -> 100 (huge jacked bruiser) */
+  /** 0 (0 muscle) -> 50 (athletic) -> 100 (jacked) */
   muscle: number;
-  /** 0 (compact) -> 100 (tall) */
+  /** 0 (short/compact) -> 50 (average) -> 100 (tall) */
   height: number;
-  /** 0 (normal big vinyl hands) -> 100 (giant slapping mitts!) */
+  /** 0 (young adult) -> 100 (mature/older) */
+  age: number;
+  /** 0 (natural proportions) -> 100 (slightly bigger slapping hands) */
   handSize: number;
+
+  // Real sculpted facial likeness morphs (0..100, 50 = neutral)
+  jawWidth: number;
+  chinShape: number;
+  cheekbones: number;
+  eyeSize: number;
+  eyeTilt: number;
+  noseWidth: number;
+  noseLength: number;
+  lipFullness: number;
+  mouthWidth: number;
+
   skinTone: string;
   hairStyle: HairStyleId;
   hairColor: string;
-  eyeStyle: EyeStyleId;
   eyeColor: string;
-  browStyle: BrowStyleId;
-  facialHair: FacialHairId;
-  accessory: AccessoryId;
+
   topStyle: TopStyleId;
   topColor: string;
   bottomStyle: BottomStyleId;
@@ -83,112 +93,84 @@ export interface TauntMoveItem {
 }
 
 export const SKIN_TONES = [
-  '#f8d8c2',
-  '#f0c19e',
-  '#e0a87e',
-  '#c98b5f',
-  '#a66a44',
-  '#7e4b2e',
-  '#56311d',
-  '#fae3d6',
+  '#f5d5be',
+  '#ecc0a0',
+  '#dca884',
+  '#cb926b',
+  '#b47852',
+  '#965f3d',
+  '#78492e',
+  '#593420',
+  '#422517',
+  '#f8dfd0',
 ] as const;
 
 export const HAIR_COLORS = [
-  '#1dd3c6', // Iconic vinyl teal!
-  '#23262f', // Jet black
-  '#5c3b28', // Chestnut brown
-  '#e8b648', // Golden blonde
-  '#ff4d6d', // Neon coral-pink
-  '#e53935', // Crimson red
-  '#3b82f6', // Electric blue
-  '#a855f7', // Vivid purple
-  '#f8fafc', // Silver white
-  '#ff7a18', // Flame orange
+  '#191614', // Natural jet black
+  '#352419', // Dark espresso brown
+  '#5c3b24', // Chestnut brown
+  '#8c5c34', // Warm light brown
+  '#c99b52', // Golden blonde
+  '#9a3b22', // Auburn / ginger
+  '#c8ccd4', // Silver / platinum
+  '#19a8a2', // Fighter teal dye
+  '#d83358', // Crimson dye
+  '#3b6ef5', // Cobalt blue dye
 ] as const;
 
 export const EYE_COLORS = [
-  '#1e293b',
-  '#0284c7',
-  '#16a34a',
-  '#b45309',
-  '#7c3aed',
-  '#dc2626',
-  '#06b6d4',
-  '#eab308',
+  '#3a2417', // Dark brown
+  '#634128', // Warm hazel-brown
+  '#7c6334', // Amber hazel
+  '#3b6b4a', // Forest green
+  '#2d5d8c', // Deep blue
+  '#5c8eb8', // Steel sky blue
+  '#475569', // Slate grey
+  '#1e1b18', // Obsidian dark
 ] as const;
 
 export const OUTFIT_COLORS = [
-  '#5b7488', // Slate hoodie blue
-  '#3b3733', // Bruiser charcoal vest
-  '#e11d48', // Championship crimson
-  '#0284c7', // Electric cobalt
-  '#f59e0b', // Gold striker
-  '#10b981', // Emerald street
-  '#7c3aed', // Royal violet
-  '#f97316', // Sunset orange
-  '#f1f5f9', // Crisp white
-  '#18181b', // Stealth black
+  '#2c4d7a', // Classic denim/navy
+  '#232730', // Charcoal stealth
+  '#b8283a', // Ring crimson
+  '#1d6fa5', // Electric blue
+  '#d48a1c', // Champion gold
+  '#236b4e', // Emerald green
+  '#5c3d8c', // Royal violet
+  '#c85a24', // Burnt orange
+  '#dfe4ec', // Crisp light grey/white
+  '#4d4035', // Earth brown
 ] as const;
 
 export const HAIR_STYLES: Array<{ id: HairStyleId; label: string }> = [
-  { id: 'spiky', label: 'Spiky' },
-  { id: 'mohawk', label: 'Mohawk' },
-  { id: 'afro', label: 'Afro' },
-  { id: 'ponytail', label: 'Ponytail' },
-  { id: 'bob', label: 'Bob' },
-  { id: 'curly', label: 'Curly' },
-  { id: 'undercut', label: 'Swept' },
+  { id: 'short02', label: 'Short' },
+  { id: 'short04', label: 'Sleek' },
+  { id: 'afro01', label: 'Afro' },
+  { id: 'bob02', label: 'Bob' },
+  { id: 'bob01', label: 'Long Bob' },
+  { id: 'long01', label: 'Long' },
+  { id: 'ponytail01', label: 'Ponytail' },
+  { id: 'braid01', label: 'Braid' },
   { id: 'bald', label: 'Bald' },
-];
-
-export const EYE_STYLES: Array<{ id: EyeStyleId; label: string }> = [
-  { id: 'hero', label: 'Heroic' },
-  { id: 'fierce', label: 'Fierce' },
-  { id: 'wide', label: 'Wide' },
-  { id: 'chill', label: 'Chill' },
-];
-
-export const BROW_STYLES: Array<{ id: BrowStyleId; label: string }> = [
-  { id: 'thick', label: 'Thick' },
-  { id: 'sharp', label: 'Sharp' },
-  { id: 'arched', label: 'Arched' },
-  { id: 'chill', label: 'Relaxed' },
-];
-
-export const FACIAL_HAIR_STYLES: Array<{ id: FacialHairId; label: string }> = [
-  { id: 'none', label: 'Clean' },
-  { id: 'mustache', label: 'Mustache' },
-  { id: 'beard', label: 'Full Beard' },
-  { id: 'goatee', label: 'Goatee' },
-  { id: 'bandage', label: 'Nose Tape' },
-];
-
-export const ACCESSORY_STYLES: Array<{ id: AccessoryId; label: string }> = [
-  { id: 'none', label: 'None' },
-  { id: 'wristwraps', label: 'Wrist Wraps' },
-  { id: 'shades', label: 'Shades' },
-  { id: 'headband', label: 'Headband' },
-  { id: 'cap', label: 'Back Cap' },
 ];
 
 export const TOP_STYLES: Array<{ id: TopStyleId; label: string }> = [
   { id: 'hoodie', label: 'Hoodie' },
-  { id: 'vest', label: 'Open Vest' },
-  { id: 'tank', label: 'Tank Top' },
-  { id: 'varsity', label: 'Varsity' },
-  { id: 'tee', label: 'Street Tee' },
+  { id: 'tshirt', label: 'T-Shirt' },
+  { id: 'shirt', label: 'Shirt' },
+  { id: 'jacket', label: 'Jacket' },
+  { id: 'dress', label: 'Dress' },
 ];
 
 export const BOTTOM_STYLES: Array<{ id: BottomStyleId; label: string }> = [
-  { id: 'joggers', label: 'Joggers' },
+  { id: 'jeans', label: 'Jeans' },
   { id: 'shorts', label: 'Shorts' },
-  { id: 'cargo', label: 'Cargo' },
+  { id: 'skirt', label: 'Skirt' },
 ];
 
 export const SHOE_STYLES: Array<{ id: ShoeStyleId; label: string }> = [
-  { id: 'sneakers', label: 'Sneakers' },
+  { id: 'shoes', label: 'Sneakers' },
   { id: 'boots', label: 'Boots' },
-  { id: 'hightops', label: 'High-Tops' },
 ];
 
 export const VOICE_PACKS: VoicePackItem[] = [
@@ -208,7 +190,7 @@ export const SLAP_MOVES: SlapMoveItem[] = [
 ];
 
 export const TAUNT_MOVES: TauntMoveItem[] = [
-  { id: 'clap', name: 'Chalk Clap', desc: 'Clap both big palms together in a cloud of white chalk.', price: 0, accent: '#e2e8f0' },
+  { id: 'clap', name: 'Chalk Clap', desc: 'Clap both palms together in a cloud of white chalk.', price: 0, accent: '#e2e8f0' },
   { id: 'power', name: 'Hype Flex', desc: 'Flex and charge up before marching across the ring.', price: 120, accent: '#ffc400' },
   { id: 'backflip', name: 'Showoff Backflip', desc: 'Pull a slick mid-ring backflip before walking in.', price: 240, accent: '#00e5ff' },
   { id: 'dance', name: 'Groove Taunt', desc: 'Hit a cocky body-roll dance to tilt your rival.', price: 320, accent: '#a855f7' },
@@ -217,25 +199,86 @@ export const TAUNT_MOVES: TauntMoveItem[] = [
 export const DEFAULT_AVATAR: AvatarConfig = {
   name: 'STRIKER',
   gender: 'masculine',
-  weight: 34,
-  muscle: 35,
+  weight: 42,
+  muscle: 52,
   height: 55,
-  handSize: 65,
-  skinTone: '#f0c19e',
-  hairStyle: 'spiky',
-  hairColor: '#1dd3c6',
-  eyeStyle: 'hero',
-  eyeColor: '#1e293b',
-  browStyle: 'thick',
-  facialHair: 'none',
-  accessory: 'wristwraps',
+  age: 18,
+  handSize: 25,
+  jawWidth: 54,
+  chinShape: 52,
+  cheekbones: 52,
+  eyeSize: 50,
+  eyeTilt: 50,
+  noseWidth: 48,
+  noseLength: 50,
+  lipFullness: 50,
+  mouthWidth: 50,
+  skinTone: '#dca884',
+  hairStyle: 'short02',
+  hairColor: '#191614',
+  eyeColor: '#3a2417',
   topStyle: 'hoodie',
-  topColor: '#5b7488',
-  bottomStyle: 'joggers',
-  bottomColor: '#475c6e',
-  shoeStyle: 'sneakers',
-  shoeColor: '#5b7488',
+  topColor: '#2c4d7a',
+  bottomStyle: 'shorts',
+  bottomColor: '#232730',
+  shoeStyle: 'shoes',
+  shoeColor: '#dfe4ec',
 };
+
+const VALID_HAIRS = new Set<string>(HAIR_STYLES.map((h) => h.id));
+const VALID_TOPS = new Set<string>(TOP_STYLES.map((t) => t.id));
+const VALID_BOTTOMS = new Set<string>(BOTTOM_STYLES.map((b) => b.id));
+const VALID_SHOES = new Set<string>(SHOE_STYLES.map((s) => s.id));
+
+const LEGACY_HAIR_MAP: Record<string, HairStyleId> = {
+  spiky: 'short02',
+  mohawk: 'short04',
+  afro: 'afro01',
+  ponytail: 'ponytail01',
+  bob: 'bob02',
+  curly: 'afro01',
+  undercut: 'short04',
+  bald: 'bald',
+};
+
+const LEGACY_TOP_MAP: Record<string, TopStyleId> = {
+  hoodie: 'hoodie',
+  vest: 'jacket',
+  tank: 'tshirt',
+  varsity: 'jacket',
+  tee: 'tshirt',
+};
+
+const LEGACY_BOTTOM_MAP: Record<string, BottomStyleId> = {
+  joggers: 'jeans',
+  shorts: 'shorts',
+  cargo: 'jeans',
+};
+
+const LEGACY_SHOE_MAP: Record<string, ShoeStyleId> = {
+  sneakers: 'shoes',
+  boots: 'boots',
+  hightops: 'shoes',
+};
+
+/**
+ * Safely migrates any older v0.2.0 AvatarConfig from localStorage into the CC0 likeness schema.
+ */
+export function sanitizeAvatarConfig(raw?: Partial<AvatarConfig> | null): AvatarConfig {
+  const merged = { ...DEFAULT_AVATAR, ...(raw ?? {}) };
+  const rawHair = String(merged.hairStyle ?? 'short02');
+  const rawTop = String(merged.topStyle ?? 'hoodie');
+  const rawBottom = String(merged.bottomStyle ?? 'shorts');
+  const rawShoe = String(merged.shoeStyle ?? 'shoes');
+
+  return {
+    ...merged,
+    hairStyle: (VALID_HAIRS.has(rawHair) ? rawHair : LEGACY_HAIR_MAP[rawHair] ?? 'short02') as HairStyleId,
+    topStyle: (VALID_TOPS.has(rawTop) ? rawTop : LEGACY_TOP_MAP[rawTop] ?? 'hoodie') as TopStyleId,
+    bottomStyle: (VALID_BOTTOMS.has(rawBottom) ? rawBottom : LEGACY_BOTTOM_MAP[rawBottom] ?? 'jeans') as BottomStyleId,
+    shoeStyle: (VALID_SHOES.has(rawShoe) ? rawShoe : LEGACY_SHOE_MAP[rawShoe] ?? 'shoes') as ShoeStyleId,
+  };
+}
 
 export interface AvatarPreset {
   id: string;
@@ -246,90 +289,99 @@ export interface AvatarPreset {
 
 export const AVATAR_PRESETS: AvatarPreset[] = [
   {
-    id: 'teal_striker',
-    label: 'Teal Hoodie',
+    id: 'athletic_m',
+    label: 'Athletic',
     voiceId: 'ryo',
     config: { ...DEFAULT_AVATAR },
   },
   {
-    id: 'bruiser_tank',
-    label: 'Mohawk Bruiser',
+    id: 'heavy_brawler',
+    label: 'Heavyweight',
     voiceId: 'ryo_blaze',
     config: {
+      ...DEFAULT_AVATAR,
       name: 'BRUTUS',
       gender: 'masculine',
-      weight: 76,
+      weight: 86,
       muscle: 94,
-      height: 52,
-      handSize: 82,
-      skinTone: '#e0a87e',
-      hairStyle: 'mohawk',
-      hairColor: '#4a3022',
-      eyeStyle: 'fierce',
-      eyeColor: '#1e293b',
-      browStyle: 'sharp',
-      facialHair: 'mustache',
-      accessory: 'wristwraps',
-      topStyle: 'vest',
-      topColor: '#4b433c',
-      bottomStyle: 'shorts',
-      bottomColor: '#363538',
+      height: 76,
+      age: 35,
+      handSize: 60,
+      jawWidth: 82,
+      chinShape: 72,
+      cheekbones: 62,
+      noseWidth: 68,
+      lipFullness: 60,
+      skinTone: '#78492e',
+      hairStyle: 'afro01',
+      hairColor: '#191614',
+      eyeColor: '#3a2417',
+      topStyle: 'tshirt',
+      topColor: '#b8283a',
+      bottomStyle: 'jeans',
+      bottomColor: '#2c4d7a',
       shoeStyle: 'boots',
-      shoeColor: '#544032',
+      shoeColor: '#232730',
     },
   },
   {
-    id: 'spark_ace',
-    label: 'Spark Brawler',
+    id: 'female_ace',
+    label: 'Fierce Ace',
     voiceId: 'kira',
     config: {
+      ...DEFAULT_AVATAR,
       name: 'NOVA',
       gender: 'feminine',
-      weight: 30,
-      muscle: 28,
-      height: 46,
-      handSize: 55,
-      skinTone: '#f8d8c2',
-      hairStyle: 'ponytail',
-      hairColor: '#ff4d6d',
-      eyeStyle: 'wide',
-      eyeColor: '#0284c7',
-      browStyle: 'arched',
-      facialHair: 'none',
-      accessory: 'headband',
-      topStyle: 'varsity',
-      topColor: '#e11d48',
-      bottomStyle: 'shorts',
-      bottomColor: '#18181b',
-      shoeStyle: 'hightops',
-      shoeColor: '#f1f5f9',
+      weight: 34,
+      muscle: 42,
+      height: 44,
+      age: 14,
+      handSize: 20,
+      jawWidth: 38,
+      chinShape: 42,
+      cheekbones: 68,
+      eyeSize: 64,
+      eyeTilt: 58,
+      noseWidth: 40,
+      lipFullness: 62,
+      skinTone: '#ecc0a0',
+      hairStyle: 'ponytail01',
+      hairColor: '#5c3b24',
+      eyeColor: '#3b6b4a',
+      topStyle: 'tshirt',
+      topColor: '#d48a1c',
+      bottomStyle: 'jeans',
+      bottomColor: '#232730',
+      shoeStyle: 'shoes',
+      shoeColor: '#dfe4ec',
     },
   },
   {
-    id: 'heavy_champ',
-    label: 'Big Champ',
-    voiceId: 'akira_crimson',
+    id: 'slim_street',
+    label: 'Slim Street',
+    voiceId: 'akira',
     config: {
-      name: 'TITAN',
+      ...DEFAULT_AVATAR,
+      name: 'KAI',
       gender: 'neutral',
-      weight: 92,
-      muscle: 65,
-      height: 68,
-      handSize: 90,
-      skinTone: '#a66a44',
-      hairStyle: 'afro',
-      hairColor: '#23262f',
-      eyeStyle: 'chill',
-      eyeColor: '#b45309',
-      browStyle: 'thick',
-      facialHair: 'beard',
-      accessory: 'shades',
-      topStyle: 'tank',
-      topColor: '#f59e0b',
-      bottomStyle: 'cargo',
-      bottomColor: '#334155',
+      weight: 16,
+      muscle: 22,
+      height: 70,
+      age: 10,
+      handSize: 30,
+      jawWidth: 44,
+      cheekbones: 60,
+      eyeSize: 56,
+      skinTone: '#f5d5be',
+      hairStyle: 'bob01',
+      hairColor: '#19a8a2',
+      eyeColor: '#2d5d8c',
+      topStyle: 'jacket',
+      topColor: '#232730',
+      bottomStyle: 'jeans',
+      bottomColor: '#2c4d7a',
       shoeStyle: 'boots',
-      shoeColor: '#18181b',
+      shoeColor: '#4d4035',
     },
   },
 ];
@@ -358,7 +410,7 @@ const RIVAL_ROSTER: GeneratedRival[] = [
   },
   {
     name: 'ZARA',
-    title: 'Neon Ring Trickster',
+    title: 'Ring Trickster',
     voiceId: 'kira',
     ultId: 'flurry',
     slapMoveId: 'backhand',
@@ -367,16 +419,16 @@ const RIVAL_ROSTER: GeneratedRival[] = [
     avatar: {
       ...AVATAR_PRESETS[2].config,
       name: 'ZARA',
-      skinTone: '#c98b5f',
-      hairStyle: 'bob',
-      hairColor: '#a855f7',
+      skinTone: '#b47852',
+      hairStyle: 'bob02',
+      hairColor: '#191614',
+      eyeColor: '#634128',
       topStyle: 'hoodie',
-      topColor: '#7c3aed',
-      bottomStyle: 'joggers',
-      bottomColor: '#18181b',
-      shoeStyle: 'hightops',
-      shoeColor: '#0284c7',
-      accessory: 'shades',
+      topColor: '#5c3d8c',
+      bottomStyle: 'shorts',
+      bottomColor: '#232730',
+      shoeStyle: 'shoes',
+      shoeColor: '#dfe4ec',
     },
   },
   {
@@ -387,7 +439,29 @@ const RIVAL_ROSTER: GeneratedRival[] = [
     slapMoveId: 'power',
     tauntId: 'clap',
     accent: '#ffc400',
-    avatar: AVATAR_PRESETS[3].config,
+    avatar: {
+      ...DEFAULT_AVATAR,
+      name: 'TITAN',
+      gender: 'masculine',
+      weight: 96,
+      muscle: 78,
+      height: 84,
+      age: 48,
+      handSize: 75,
+      jawWidth: 88,
+      chinShape: 76,
+      noseWidth: 72,
+      skinTone: '#965f3d',
+      hairStyle: 'bald',
+      hairColor: '#191614',
+      eyeColor: '#3a2417',
+      topStyle: 'tshirt',
+      topColor: '#d48a1c',
+      bottomStyle: 'shorts',
+      bottomColor: '#232730',
+      shoeStyle: 'boots',
+      shoeColor: '#232730',
+    },
   },
   {
     name: 'VEX',
@@ -398,57 +472,53 @@ const RIVAL_ROSTER: GeneratedRival[] = [
     tauntId: 'dance',
     accent: '#00e5ff',
     avatar: {
+      ...DEFAULT_AVATAR,
       name: 'VEX',
       gender: 'masculine',
-      weight: 14,
-      muscle: 18,
-      height: 86,
-      handSize: 78,
-      skinTone: '#f8d8c2',
-      hairStyle: 'curly',
-      hairColor: '#ff7a18',
-      eyeStyle: 'chill',
-      eyeColor: '#16a34a',
-      browStyle: 'sharp',
-      facialHair: 'goatee',
-      accessory: 'cap',
-      topStyle: 'varsity',
-      topColor: '#10b981',
-      bottomStyle: 'cargo',
-      bottomColor: '#1e293b',
-      shoeStyle: 'sneakers',
-      shoeColor: '#f97316',
+      weight: 12,
+      muscle: 20,
+      height: 90,
+      age: 16,
+      handSize: 40,
+      jawWidth: 38,
+      cheekbones: 68,
+      noseLength: 62,
+      skinTone: '#f5d5be',
+      hairStyle: 'short04',
+      hairColor: '#9a3b22',
+      eyeColor: '#3b6b4a',
+      topStyle: 'shirt',
+      topColor: '#236b4e',
+      bottomStyle: 'jeans',
+      bottomColor: '#232730',
+      shoeStyle: 'shoes',
+      shoeColor: '#c85a24',
     },
   },
   {
-    name: 'MOMO',
-    title: 'Pocket Rocket',
+    name: 'ELENA',
+    title: 'Velvet Viper',
     voiceId: 'kira_nova',
     ultId: 'flurry',
     slapMoveId: 'forehand',
     tauntId: 'dance',
     accent: '#f43f5e',
     avatar: {
-      name: 'MOMO',
-      gender: 'feminine',
-      weight: 56,
-      muscle: 20,
-      height: 18,
-      handSize: 72,
-      skinTone: '#fae3d6',
-      hairStyle: 'ponytail',
-      hairColor: '#e8b648',
-      eyeStyle: 'wide',
-      eyeColor: '#7c3aed',
-      browStyle: 'arched',
-      facialHair: 'bandage',
-      accessory: 'headband',
-      topStyle: 'tee',
-      topColor: '#e11d48',
-      bottomStyle: 'shorts',
-      bottomColor: '#0284c7',
-      shoeStyle: 'sneakers',
-      shoeColor: '#f1f5f9',
+      ...AVATAR_PRESETS[2].config,
+      name: 'ELENA',
+      weight: 48,
+      muscle: 30,
+      height: 36,
+      skinTone: '#f8dfd0',
+      hairStyle: 'long01',
+      hairColor: '#c99b52',
+      eyeColor: '#2d5d8c',
+      topStyle: 'dress',
+      topColor: '#b8283a',
+      bottomStyle: 'skirt',
+      bottomColor: '#232730',
+      shoeStyle: 'boots',
+      shoeColor: '#232730',
     },
   },
   {
@@ -460,26 +530,28 @@ const RIVAL_ROSTER: GeneratedRival[] = [
     tauntId: 'power',
     accent: '#ef4444',
     avatar: {
+      ...DEFAULT_AVATAR,
       name: 'IRON JAW',
       gender: 'masculine',
-      weight: 68,
+      weight: 66,
       muscle: 100,
       height: 82,
-      handSize: 95,
-      skinTone: '#7e4b2e',
-      hairStyle: 'undercut',
-      hairColor: '#f8fafc',
-      eyeStyle: 'fierce',
-      eyeColor: '#dc2626',
-      browStyle: 'sharp',
-      facialHair: 'beard',
-      accessory: 'wristwraps',
-      topStyle: 'vest',
-      topColor: '#18181b',
-      bottomStyle: 'cargo',
-      bottomColor: '#363538',
+      age: 58,
+      handSize: 70,
+      jawWidth: 92,
+      chinShape: 82,
+      cheekbones: 74,
+      eyeTilt: 65,
+      skinTone: '#593420',
+      hairStyle: 'short02',
+      hairColor: '#c8ccd4',
+      eyeColor: '#7c6334',
+      topStyle: 'jacket',
+      topColor: '#232730',
+      bottomStyle: 'jeans',
+      bottomColor: '#232730',
       shoeStyle: 'boots',
-      shoeColor: '#e11d48',
+      shoeColor: '#b8283a',
     },
   },
 ];
@@ -505,24 +577,32 @@ export function generateRival(rng: () => number, excludeName?: string): Generate
 export function randomizeAvatar(currentName = 'STRIKER'): AvatarConfig {
   const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
   const genders: GenderBody[] = ['masculine', 'feminine', 'neutral'];
+  const gender = pick(genders);
+  const randFace = () => Math.round(25 + Math.random() * 50);
   return {
     name: currentName,
-    gender: pick(genders),
-    weight: Math.round(10 + Math.random() * 85),
-    muscle: Math.round(5 + Math.random() * 92),
-    height: Math.round(15 + Math.random() * 78),
-    handSize: Math.round(45 + Math.random() * 55),
+    gender,
+    weight: Math.round(12 + Math.random() * 82),
+    muscle: Math.round(10 + Math.random() * 88),
+    height: Math.round(15 + Math.random() * 75),
+    age: Math.round(Math.random() * 65),
+    handSize: Math.round(10 + Math.random() * 50),
+    jawWidth: randFace(),
+    chinShape: randFace(),
+    cheekbones: randFace(),
+    eyeSize: randFace(),
+    eyeTilt: randFace(),
+    noseWidth: randFace(),
+    noseLength: randFace(),
+    lipFullness: randFace(),
+    mouthWidth: randFace(),
     skinTone: pick(SKIN_TONES),
     hairStyle: pick(HAIR_STYLES).id,
     hairColor: pick(HAIR_COLORS),
-    eyeStyle: pick(EYE_STYLES).id,
     eyeColor: pick(EYE_COLORS),
-    browStyle: pick(BROW_STYLES).id,
-    facialHair: Math.random() < 0.45 ? pick(FACIAL_HAIR_STYLES).id : 'none',
-    accessory: pick(ACCESSORY_STYLES).id,
-    topStyle: pick(TOP_STYLES).id,
+    topStyle: gender === 'masculine' ? pick(['hoodie', 'tshirt', 'shirt', 'jacket'] as const) : pick(TOP_STYLES).id,
     topColor: pick(OUTFIT_COLORS),
-    bottomStyle: pick(BOTTOM_STYLES).id,
+    bottomStyle: gender === 'masculine' ? pick(['jeans', 'shorts'] as const) : pick(BOTTOM_STYLES).id,
     bottomColor: pick(OUTFIT_COLORS),
     shoeStyle: pick(SHOE_STYLES).id,
     shoeColor: pick(OUTFIT_COLORS),
